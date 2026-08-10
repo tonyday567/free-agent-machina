@@ -1,0 +1,20 @@
+packages:
+  .
+  ../../haskell/circuits/circuits.cabal
+  ../../haskell/circuits-ad/circuits-ad.cabal
+  ../../haskell/circuits-agent/circuits-agent.cabal
+  ../../haskell/circuits-parser/circuits-parser.cabal
+  ../../haskell/free-agent/free-agent.cabal
+  ../../haskell/harpie/harpie.cabal
+  ../../haskell/harpie-numhask/harpie-numhask.cabal
+  ../../haskell/numhask/numhask.cabal
+  ../../haskell/numhask-diff/numhask-diff.cabal
+  ../../haskell/process-stats/process-stats.cabal
+  ../../haskell/string-diagrams/string-diagrams.cabal
+  ../../haskell/strings-svg/strings-svg.cabal
+  ../../haskell/chart-svg/chart-svg.cabal
+  ../../haskell/markup-parse/markup-parse.cabal
+  ../../haskell/numhask-space/numhask-space.cabal
+  ../../haskell/formatn/formatn.cabal
+
+write-ghc-environment-files: always

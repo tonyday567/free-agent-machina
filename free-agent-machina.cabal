@@ -1,0 +1,169 @@
+cabal-version: 3.0
+name: free-agent-machina
+version: 0.1.0.0
+license: BSD-3-Clause
+license-file: LICENSE
+copyright: Tony Day (c) 2026
+category: control
+author: Tony Day
+maintainer: tonyday567@gmail.com
+homepage: https://github.com/tonyday567/free-agent-machina#readme
+bug-reports: https://github.com/tonyday567/free-agent-machina/issues
+synopsis: Experiment harness for the free-agent agent tower.
+description:
+  Inward study and experiment harness for free-agent: Hermes pair dialogue,
+  process-backed agents, fanOut/fanIn wiring, FreeSeat interpretation, and
+  future corner-case probes. Lives under @~/machina/@ so measurement tooling
+  does not burden the published library.
+
+build-type: Simple
+tested-with:
+  ghc ==9.14.1
+
+extra-doc-files:
+  ChangeLog.md
+  readme.md
+
+source-repository head
+  type: git
+  location: https://github.com/tonyday567/free-agent-machina
+
+common ghc-options-stanza
+  ghc-options:
+    -Wall
+    -Wno-unused-imports
+    -Wcompat
+    -Widentities
+    -Wincomplete-record-updates
+    -Wincomplete-uni-patterns
+    -Wpartial-fields
+    -Wredundant-constraints
+
+common ghc2024-stanza
+  default-language: GHC2024
+
+library
+  import: ghc-options-stanza
+  import: ghc2024-stanza
+  hs-source-dirs: src
+  exposed-modules:
+    Free.Agent.Machina
+  build-depends:
+    base >=4.18 && <5,
+    circuits >=0.3 && <0.4,
+    circuits-agent >=0.1 && <0.2,
+    free-agent >=0.1 && <0.2,
+    mtl >=2.3 && <2.4,
+    process >=1.6 && <1.7,
+    text >=2.0 && <3,
+
+executable free-agent-machina
+  import: ghc-options-stanza
+  import: ghc2024-stanza
+  hs-source-dirs: app
+  main-is: machina.hs
+  build-depends:
+    base >=4.18 && <5,
+    circuits,
+    circuits-agent,
+    directory >=1.3 && <1.4,
+    free-agent,
+    free-agent-machina,
+    mtl >=2.3 && <2.4,
+    optparse-applicative >=0.18 && <0.19,
+    process >=1.6 && <1.7,
+    text >=2.0 && <3,
+
+executable free-agent-hermes-pair
+  import: ghc-options-stanza
+  import: ghc2024-stanza
+  hs-source-dirs: app
+  main-is: hermes-pair.hs
+  build-depends:
+    base >=4.18 && <5,
+    circuits,
+    circuits-agent,
+    directory >=1.3 && <1.4,
+    free-agent,
+    free-agent-machina,
+    mtl >=2.3 && <2.4,
+    text >=2.0 && <3,
+
+executable free-agent-acp-probe
+  import: ghc-options-stanza
+  import: ghc2024-stanza
+  hs-source-dirs: app
+  main-is: acp-probe.hs
+  build-depends:
+    base >=4.18 && <5,
+    directory >=1.3 && <1.4,
+    filepath >=1.4 && <1.6,
+    free-agent,
+    text >=2.0 && <3,
+
+executable free-agent-hermes-boundary-probe
+  import: ghc-options-stanza
+  import: ghc2024-stanza
+  hs-source-dirs: app
+  main-is: hermes-boundary-probe.hs
+  build-depends:
+    base >=4.18 && <5,
+    circuits-agent,
+    circuits,
+    directory >=1.3 && <1.4,
+    filepath >=1.4 && <1.6,
+    text >=2.0 && <3,
+    time >=1.12 && <2,
+
+executable free-agent-cli-axioma
+  import: ghc-options-stanza
+  import: ghc2024-stanza
+  hs-source-dirs: app
+  main-is: cli-axioma.hs
+  build-depends:
+    base >=4.18 && <5,
+    circuits-agent,
+    directory >=1.3 && <1.4,
+    filepath >=1.4 && <1.6,
+    free-agent,
+    process >=1.6 && <1.7,
+    text >=2.0 && <3,
+
+executable bus-repl-probe
+  import: ghc-options-stanza
+  import: ghc2024-stanza
+  hs-source-dirs: app
+  main-is: bus-repl-probe.hs
+  build-depends:
+    base >=4.18 && <5,
+    circuits,
+    circuits-agent,
+    directory >=1.3 && <1.4,
+    filepath >=1.4 && <1.6,
+    free-agent,
+    text >=2.0 && <3,
+
+executable json-decode-probe
+  import: ghc-options-stanza
+  import: ghc2024-stanza
+  hs-source-dirs: app
+  main-is: json-decode-probe.hs
+  build-depends:
+    base >=4.18 && <5,
+    bytestring >=0.11 && <0.13,
+    circuits-parser >=0.1 && <0.2,
+    text >=2.0 && <3,
+
+executable api-server-probe
+  import: ghc-options-stanza
+  import: ghc2024-stanza
+  hs-source-dirs: app
+  main-is: api-server-probe.hs
+  build-depends:
+    aeson >=2.2 && <2.4,
+    base >=4.18 && <5,
+    bytestring >=0.11 && <0.13,
+    circuits-agent,
+    http-client >=0.7 && <0.9,
+    http-types >=0.12 && <0.13,
+    text >=2.0 && <3,
