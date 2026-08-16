@@ -69,7 +69,7 @@ hermesHostFromCards who designPath protocolPath = do
             protocolDoc
           ]
       sessionFile = T.unpack who <> ".sid"
-  pure (hermesHost who systemPrompt Nothing Nothing True sessionFile)
+  pure (hermesHost who systemPrompt Nothing Nothing True sessionFile Nothing)
 
 -- | Close a same-type shard once under 'StateT [Post Text] IO'.
 runShardIO :: Shard (StateT [Post Text] IO) [Post Text] [Post Text] -> [Post Text] -> IO [Post Text]

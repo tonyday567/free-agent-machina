@@ -593,7 +593,7 @@ runFanOutAnimal opts_ = do
               "",
               protocolDoc
             ]
-        host = hermesHost who systemPrompt Nothing Nothing True (T.unpack who <> ".sid")
+        host = hermesHost who systemPrompt Nothing Nothing True (T.unpack who <> ".sid") Nothing
     pure (hostShard host)
 
   let seedBody = maybe "Name one animal." ("Name the animal: " <>) (foaSameAnimal opts_)

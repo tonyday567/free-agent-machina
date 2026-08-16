@@ -17,7 +17,7 @@ import Circuit.Agent.StdPorts
     hermesMarks,
     openStdPorts,
   )
-import Circuit.Ends (Ends (..), HasUnit (..), commit, emit, open)
+import Circuit.Ends (Ends (..), HasDual (..), In (..), Out (..))
 import Circuit.Layer (run)
 import Control.Arrow (Kleisli (..), runKleisli)
 import Data.Text (Text)

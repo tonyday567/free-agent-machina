@@ -9,9 +9,9 @@
 module Main where
 
 import Circuit.Agent (Name, Post (..), mkPost)
-import Circuit.Agent.Framing (Stamped (..), parseLine)
+import Circuit.Agent.Framing (Stamped, stamped, unframeStored)
 import Circuit.Agent.StdPorts (ProcConfig (..), StdPorts (..), defaultProcConfig, hermesMarks, openStdPorts)
-import Circuit.Ends (Ends (..), HasUnit (..), commit, emit, open)
+import Circuit.Ends (Ends (..), HasDual (..), In (..), Out (..))
 import Circuit.Layer (run)
 import Control.Arrow (Kleisli (..), runKleisli)
 import Control.Monad (void)
@@ -60,7 +60,7 @@ main = do
 
   -- Log.
   content <- TIO.readFile (root </> "log.jsonl")
-  let posts = mapMaybe (parseLine @Text) (T.lines content)
+  let posts = mapMaybe (unframeStored @Text) (T.lines content)
   putStrLn "\n--- bus log ---"
   mapM_ printPost posts
 
