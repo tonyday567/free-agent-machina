@@ -7,12 +7,9 @@
 -- without touching the harness.
 module Main (main) where
 
-import Circuit (close, companion, conjoint)
-import Circuit.Agent (Post (..), Shard)
-import Circuit.Agent.Tensor (fanInShard, fanOutShard)
-import Control.Arrow (Kleisli (..), runKleisli)
+import Circuit.Agent (Post (..))
+import Circuit.Agent.Tensor (AgentShard, fanInShard, fanOutShard)
 import Control.Monad (forM, unless)
-import Control.Monad.State (StateT, runStateT)
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -462,8 +459,8 @@ runPair opts_ = do
   maybeWriteOutput (cfgOutputPath cfg) finalLog
 
 runPairDialogue ::
-  Shard (StateT [Post Text] IO) [Post Text] [Post Text] ->
-  Shard (StateT [Post Text] IO) [Post Text] [Post Text] ->
+  AgentShard [Post Text] [Post Text] ->
+  AgentShard [Post Text] [Post Text] ->
   [Post Text] ->
   Int ->
   IO [Post Text]
@@ -530,8 +527,8 @@ runProcessPair opts_ = do
        in hostShard h
 
 runProcessDialogue ::
-  Shard (StateT [Post Text] IO) [Post Text] [Post Text] ->
-  Shard (StateT [Post Text] IO) [Post Text] [Post Text] ->
+  AgentShard [Post Text] [Post Text] ->
+  AgentShard [Post Text] [Post Text] ->
   [Post Text] ->
   Int ->
   IO [Post Text]
@@ -561,7 +558,7 @@ runFanOut :: FanOutOptions -> IO ()
 runFanOut opts_ = do
   putStrLn $ "fanOut / fanIn test with " <> show (foBranches opts_) <> " branches"
 
-  let echoShard :: Text -> Shard (StateT [Post Text] IO) [Post Text] [Post Text]
+  let echoShard :: Text -> AgentShard [Post Text] [Post Text]
       echoShard name = hostShard (Host.Host name Host.BodyWhole (\bodies -> pure [name <> ": " <> T.unwords bodies]))
 
       branches = map (echoShard . ("branch" <>) . T.pack . show) [1 .. foBranches opts_]
@@ -817,8 +814,8 @@ runCompareHosts opts_ = do
   maybeWriteOutput (chOutput opts_) (hermesOuts ++ apiOuts)
 
 runProofDialogue ::
-  Shard (StateT [Post Text] IO) [Post Text] [Post Text] ->
-  Shard (StateT [Post Text] IO) [Post Text] [Post Text] ->
+  AgentShard [Post Text] [Post Text] ->
+  AgentShard [Post Text] [Post Text] ->
   Text ->
   [Post Text] ->
   IO [Post Text]

@@ -2,20 +2,19 @@
 
 -- | Two real Hermes agents wired through a shared addressed log.
 --
--- Each agent is a 'Shard (StateT [Post Text] IO) [Post Text] [Post Text]' backed by
+-- Each agent is an 'AgentShard [Post Text] [Post Text]' backed by
 -- @hermes chat -q@.  Context is carried explicitly in the post body.
 module Main (main) where
 
-import Circuit.Agent (Post (..), Shard, close, companion, conjoint)
-import Control.Arrow (Kleisli (..), runKleisli)
+import Circuit.Agent (Post (..))
+import Circuit.Agent.Tensor (AgentShard)
 import Control.Monad (unless)
-import Control.Monad.State (StateT, runStateT)
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Free.Agent.Host (hostShard)
-import Free.Agent.Machina (hermesHostFromCards)
+import Free.Agent.Machina (hermesHostFromCards, runShardIO)
 import System.Directory (doesFileExist)
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
@@ -24,12 +23,8 @@ import Prelude
 mkPost :: Text -> [Text] -> Text -> Post Text
 mkPost f t b = Post f t [] b
 
-runShardIO :: Shard (StateT [Post Text] IO) [Post Text] [Post Text] -> [Post Text] -> IO [Post Text]
-runShardIO sh ins =
-  fst <$> runStateT (runKleisli (close (conjoint sh) (companion sh)) ins) []
-
 -- | Build a shard after reading the design and protocol files.
-agentShard :: Text -> FilePath -> FilePath -> IO (Shard (StateT [Post Text] IO) [Post Text] [Post Text])
+agentShard :: Text -> FilePath -> FilePath -> IO (AgentShard [Post Text] [Post Text])
 agentShard who designPath protocolPath = do
   host_ <- hermesHostFromCards who designPath protocolPath
   pure (hostShard host_)
@@ -49,8 +44,8 @@ haltMark :: Text -> Bool
 haltMark = T.isInfixOf "🟢"
 
 runDialogue ::
-  Shard (StateT [Post Text] IO) [Post Text] [Post Text] ->
-  Shard (StateT [Post Text] IO) [Post Text] [Post Text] ->
+  AgentShard [Post Text] [Post Text] ->
+  AgentShard [Post Text] [Post Text] ->
   Int ->
   IO [Post Text]
 runDialogue alpha beta rounds = go [] 0

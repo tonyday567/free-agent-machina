@@ -18,15 +18,13 @@ module Free.Agent.Machina
   )
 where
 
-import Circuit (close, companion, conjoint)
-import Circuit.Agent (Post (..), PostId, Shard)
-import Control.Arrow (Kleisli (..), runKleisli)
-import Control.Monad.State (StateT, runStateT)
+import Circuit.Agent (Post (..), PostId)
+import Circuit.Agent.Tensor (AgentShard, closeShardIO)
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
-import Free.Agent.Host (Host, hermesHost, hostShard)
+import Free.Agent.Host (Host, hermesHost)
 
 -- | Shared configuration for card-driven experiments.
 data ExperimentConfig = ExperimentConfig
@@ -52,7 +50,7 @@ hermesHostFromCards ::
   FilePath ->
   -- | Protocol card file path.
   FilePath ->
-  IO (Host (StateT [Post Text] IO))
+  IO Host
 hermesHostFromCards who designPath protocolPath = do
   designDoc <- TIO.readFile designPath
   protocolDoc <- TIO.readFile protocolPath
@@ -71,10 +69,10 @@ hermesHostFromCards who designPath protocolPath = do
       sessionFile = T.unpack who <> ".sid"
   pure (hermesHost who systemPrompt Nothing Nothing True sessionFile Nothing)
 
--- | Close a same-type shard once under 'StateT [Post Text] IO'.
-runShardIO :: Shard (StateT [Post Text] IO) [Post Text] [Post Text] -> [Post Text] -> IO [Post Text]
+-- | Close a same-type 'AgentShard' once, threading an empty log buffer.
+runShardIO :: AgentShard [Post Text] [Post Text] -> [Post Text] -> IO [Post Text]
 runShardIO sh ins =
-  fst <$> runStateT (runKleisli (close (conjoint sh) (companion sh)) ins) []
+  fst <$> closeShardIO sh ins []
 
 -- | Pretty-print one post.
 printPost :: Post Text -> IO ()
