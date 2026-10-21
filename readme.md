@@ -28,6 +28,11 @@ free-agent-hermes-pair   # standalone Hermes pair dialogue (legacy harness)
 free-agent-acp-probe     # ACP handshake probe for kimi acp
 ```
 
+`fifo_probe.py` (repo root, plain python) is the reference probe for the bus
+IPC premise — fifo atomicity/ordering/throughput vs unix dgram vs
+flock+append, mac + PC. Verdict and numbers: coffee `loom/fifo-premise.md`.
+Haskell reproduction and circuits-meter numbers pending.
+
 ### `process-pair` — minimal process-host oracle
 
 `process-pair` is the simplest end-to-end check that `Free.Agent.Host.processHost`
