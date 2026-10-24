@@ -7,17 +7,17 @@
 -- without touching the harness.
 module Main (main) where
 
-import Circuit.Agent (Post (..))
-import Circuit.Agent.Tensor (AgentShard, fanInShard, fanOutShard)
+import Circuit.Agent (AgentShard, Post (..), ioShard)
 import Control.Monad (forM, unless)
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
-import Free.Agent.Host (BareConfig (..), bareHost, hermesHost, hostShard, processHost)
+import Free.Agent.Host (BareConfig (..), bareHost, hermesHostBatch, hostShard, processHost)
 import Free.Agent.Host qualified as Host
 import Free.Agent.Machina
   ( ExperimentConfig (..),
+    fanInShard,
     findAddressed,
     formatLog,
     hermesHostFromCards,
@@ -25,16 +25,6 @@ import Free.Agent.Machina
     printLog,
     printPost,
     runShardIO,
-  )
-import Free.Agent.Pipeline (Pipeline, mapP, pipelineShard, runPipeline)
-import Free.Agent.Seat
-  ( FreeSeat,
-    fanInSeat,
-    fanOutSeat,
-    hostSeat,
-    interpretSeat,
-    interpretSeatA,
-    pipelineSeat,
   )
 import Options.Applicative
 import System.Directory (doesFileExist)
@@ -382,7 +372,7 @@ commandParser =
         <> command "process-pair" (info (processPairParser <**> helper) (progDesc "Abbott & Costello process-backed pair"))
         <> command "fanout" (info (fanOutParser <**> helper) (progDesc "fanOut / fanIn shard test"))
         <> command "fanout-animal" (info (fanOutAnimalParser <**> helper) (progDesc "fanOut / fanIn with Hermes animal-naming branches"))
-        <> command "seat" (info (seatParser <**> helper) (progDesc "FreeSeat interpretation round-trip"))
+        <> command "seat" (info (seatParser <**> helper) (progDesc "Seat interpretation round-trip"))
         <> command "proof" (info (proofParser <**> helper) (progDesc "3-round information-sharing proof"))
         <> command "api-proof" (info (apiProofParser <**> helper) (progDesc "3-round proof via direct API host"))
         <> command "compare-hosts" (info (compareHostsParser <**> helper) (progDesc "Compare Hermes and direct API responses"))
@@ -590,7 +580,7 @@ runFanOutAnimal opts_ = do
               "",
               protocolDoc
             ]
-        host = hermesHost who systemPrompt Nothing Nothing True (T.unpack who <> ".sid") Nothing
+        host = hermesHostBatch who systemPrompt Nothing Nothing True (T.unpack who <> ".sid") Nothing
     pure (hostShard host)
 
   let seedBody = maybe "Name one animal." ("Name the animal: " <>) (foaSameAnimal opts_)
@@ -615,21 +605,17 @@ runFanOutAnimal opts_ = do
 
 runSeat :: SeatOptions -> IO ()
 runSeat opts_ = do
-  putStrLn "FreeSeat interpretation round-trip"
+  putStrLn "Seat interpretation round-trip"
 
-  let pureSeat :: FreeSeat
-      pureSeat =
-        fanInSeat
-          concat
-          [ pipelineSeat identityPipeline,
-            pipelineSeat identityPipeline
-          ]
-
-      identityPipeline :: Pipeline (Post Text) (Post Text)
-      identityPipeline = mapP (\x -> x)
-
-      shard = interpretSeat pureSeat
-      behaviour = interpretSeatA pureSeat
+  -- The free-seat term language (Free.Agent.Seat/Free.Agent.Pipeline) was
+  -- binned upstream in wave X; the round-trip question survives on the
+  -- surviving vocabulary. The old probe seated
+  -- @fanInSeat concat [pipelineSeat (mapP id), pipelineSeat (mapP id)]@ —
+  -- two identity pipelines fan-in-summarized by concat — so both the
+  -- shard interpretation and the pure behaviour append the input batch
+  -- to itself.
+  let shard = ioShard (\posts -> pure (posts ++ posts))
+      behaviour posts = posts ++ posts
 
   let seed = [mkPost "human" ["seat"] "test"]
   shardOuts <- runShardIO shard seed
@@ -661,8 +647,12 @@ runProof opts_ = do
       beta = hostShard betaHost
 
   let seedBody =
-        "Round 1 instruction: the secret animal is '" <> animal <> "'. "
-          <> "You must include the word '" <> animal <> "' in your reply. "
+        "Round 1 instruction: the secret animal is '"
+          <> animal
+          <> "'. "
+          <> "You must include the word '"
+          <> animal
+          <> "' in your reply. "
           <> "Start your reply with 🟡 motion."
       seed = mkPost "human" ["alpha"] seedBody
   putStrLn "\nseed:"
@@ -723,8 +713,12 @@ runApiProof opts_ = do
       beta = hostShard (mkAgentHost "beta")
 
   let seedBody =
-        "Round 1 instruction: the secret animal is '" <> animal <> "'. "
-          <> "You must include the word '" <> animal <> "' in your reply. "
+        "Round 1 instruction: the secret animal is '"
+          <> animal
+          <> "'. "
+          <> "You must include the word '"
+          <> animal
+          <> "' in your reply. "
           <> "Start your reply with 🟡 motion."
       seed = mkPost "human" ["alpha"] seedBody
   putStrLn "\nseed:"
@@ -786,8 +780,12 @@ runCompareHosts opts_ = do
         case chPrompt opts_ of
           Just p -> p
           Nothing ->
-            "Round 1 instruction: the secret animal is '" <> animal <> "'. "
-              <> "You must include the word '" <> animal <> "' in your reply. "
+            "Round 1 instruction: the secret animal is '"
+              <> animal
+              <> "'. "
+              <> "You must include the word '"
+              <> animal
+              <> "' in your reply. "
               <> "Start your reply with 🟡 motion."
       seed = mkPost "human" ["alpha"] seedBody
 
@@ -825,8 +823,12 @@ runProofDialogue alpha beta animal log0 = go log0 (0 :: Int)
       | n >= 3 = pure log_
       | n == 0 = do
           let promptBody =
-                "Round 1 instruction: the secret animal is '" <> animal <> "'. "
-                  <> "You must include the word '" <> animal <> "' in your reply. "
+                "Round 1 instruction: the secret animal is '"
+                  <> animal
+                  <> "'. "
+                  <> "You must include the word '"
+                  <> animal
+                  <> "' in your reply. "
                   <> "Start your reply with 🟡 motion."
               prompt = [mkPost "human" ["alpha"] promptBody]
           outs <- runShardIO alpha prompt
@@ -878,7 +880,7 @@ runList = do
   putStrLn "  process-pair  Abbott & Costello process-backed pair"
   putStrLn "  fanout        fanOut / fanIn shard test"
   putStrLn "  fanout-animal fanOut / fanIn with Hermes animal-naming branches"
-  putStrLn "  seat          FreeSeat interpretation round-trip"
+  putStrLn "  seat          Seat interpretation round-trip"
   putStrLn "  proof         3-round information-sharing proof (Hermes)"
   putStrLn "  api-proof     3-round information-sharing proof (direct API host)"
   putStrLn "  compare-hosts Compare Hermes and direct API responses"

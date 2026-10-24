@@ -8,7 +8,7 @@
 module Main (main) where
 
 import Circuit.Agent (Post (..), mkPost, replyTo)
-import Circuit.Agent.Query (runShardIO)
+import Circuit.Agent.Query (queryShard, runShardIO)
 import Control.Monad (when)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -17,9 +17,7 @@ import Free.Agent.Cli
   ( Cli (..),
     StderrPolicy (..),
     cliQuery,
-    cliShard,
     grokCli,
-    hermesCli,
     kimiCli,
     parseSessionId,
   )
@@ -79,7 +77,8 @@ fakeCli script sessionFile =
         code /= ExitSuccess || "No session found matching" `T.isInfixOf` out,
       cliScrub = id,
       cliStderr = StderrMerge,
-      cliStderrTee = Nothing
+      cliStderrTee = Nothing,
+      cliTranscript = Nothing
     }
 
 -- | Canned @kimi@ binary: emits the exact shapes kimiCli scrapes and
@@ -254,12 +253,13 @@ main = do
   setEnv "PATH" oldPath
 
   putStrLn "cliShard (live seat shape)"
-  csh <- cliShard "fake" cli
+  csh <- queryShard "fake" (cliQuery cli)
   r4 <- runShardIO csh [p1]
   assert
     "cli reply is addressed to the last sender"
-    (case r4 of
-       [rp] -> from rp == "fake" && to rp == ["tony", "kimi"] && "stdin:hello" `T.isInfixOf` body rp
-       _ -> False)
+    ( case r4 of
+        [rp] -> from rp == "fake" && to rp == ["tony", "kimi"] && "stdin:hello" `T.isInfixOf` body rp
+        _ -> False
+    )
 
   putStrLn "all cli oracles green"

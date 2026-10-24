@@ -8,22 +8,26 @@
 -- early.  This probe captures every @❯@-terminated frame for a fixed
 -- window after one prompt, printing each with escapes visible, so a
 -- usable ready-only signature can be identified (or ruled out).
+--
+-- Frames arrive as 'Frame' tokens: payload text, or a terminal exit frame
+-- when the child dies (rendered here as @\<exited ...\>@).
 module Main (main) where
 
 import Circuit.Agent.StdPorts
-  ( ProcConfig (..),
+  ( Frame (..),
+    ProcConfig (..),
     StdPorts (..),
     defaultProcConfig,
     hermesMarks,
     openStdPorts,
   )
-import Circuit.Ends (Ends (..), HasDual (..), In (..), Out (..))
-import Circuit.Layer (run)
-import Control.Arrow (Kleisli (..), runKleisli)
+import Circuit.Category (K (..))
+import Circuit.Machine (Poles (..))
+import Circuit.Syntax (eval)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.IO qualified as TIO
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
+import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime, diffUTCTime, getCurrentTime)
 import System.Environment (getArgs)
 import System.Timeout (timeout)
@@ -44,7 +48,7 @@ main = do
           }
 
   putStrLn $ "spawning: " <> cmd <> " " <> unwords cmdArgs
-  pp <- runKleisli (run (openStdPorts encodeUtf8 decodeUtf8 cfg)) ()
+  pp <- runK (eval (openStdPorts encodeUtf8 decodeUtf8 cfg)) ()
 
   putStrLn "waiting for first prompt (60s deadline)..."
   mStart <- timeout 60_000_000 (emitOne pp)
@@ -83,11 +87,11 @@ printFrame n t = do
   TIO.putStrLn "=== end ==="
 
 emitOne :: StdPorts Text Text c -> IO Text
-emitOne pp = runKleisli (emit (stdOut pp) inU) ()
-  where
-    Ends inU _ = open
+emitOne pp = frameText <$> runK (emit (stdOut pp)) ()
+
+frameText :: Frame Text -> Text
+frameText (Payload t) = t
+frameText (Exited ec) = "<exited " <> T.pack (show ec) <> ">"
 
 commitOne :: StdPorts Text Text c -> Text -> IO ()
-commitOne pp t = runKleisli (commit (stdIn pp) outU) t
-  where
-    Ends _ outU = open
+commitOne pp = runK (commit (stdIn pp))

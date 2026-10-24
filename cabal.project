@@ -1,19 +1,20 @@
-1|packages:
-2|  .
-3|  ../../haskell/circuits/circuits.cabal
-4|  ../../haskell/circuits-diff/circuits-diff.cabal
-5|  ../../haskell/circuits-agent/circuits-agent.cabal
-6|  ../../haskell/circuits-mat/circuits-mat.cabal
-7|  ../../haskell/circuits-parser/circuits-parser.cabal
-8|  ../../haskell/free-agent/free-agent.cabal
-9|  ../../haskell/harpie/harpie.cabal
-10|  ../../haskell/numhask/numhask.cabal
-11|  ../../haskell/circuits-stats/circuits-stats.cabal
-12|  ../../haskell/circuits-diagrams/circuits-diagrams.cabal
-14|  ../../haskell/chart-svg/chart-svg.cabal
-15|  ../../haskell/markup-parse/markup-parse.cabal
-16|  ../../haskell/numhask-space/numhask-space.cabal
-17|  ../../haskell/formatn/formatn.cabal
-18|
-19|write-ghc-environment-files: always
-20|
+packages:
+  .
+  ../../haskell/circuits/circuits.cabal
+  ../../haskell/circuits-diff/circuits-diff.cabal
+  ../../haskell/circuits-agent/circuits-agent.cabal
+  ../../haskell/circuits-mat/circuits-mat.cabal
+  ../../haskell/circuits-parser/circuits-parser.cabal
+  ../../haskell/circuits-prob/circuits-prob.cabal
+  ../../haskell/circuits-rel/circuits-rel.cabal
+  ../../haskell/free-agent/free-agent.cabal
+  ../../haskell/harpie/harpie.cabal
+  ../../haskell/numhask/numhask.cabal
+  ../../haskell/circuits-stats/circuits-stats.cabal
+  ../../haskell/circuits-diagrams/circuits-diagrams.cabal
+  ../../haskell/chart-svg/chart-svg.cabal
+  ../../haskell/markup-parse/markup-parse.cabal
+  ../../haskell/numhask-space/numhask-space.cabal
+  ../../haskell/formatn/formatn.cabal
+
+write-ghc-environment-files: always

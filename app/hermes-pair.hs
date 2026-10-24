@@ -6,8 +6,7 @@
 -- @hermes chat -q@.  Context is carried explicitly in the post body.
 module Main (main) where
 
-import Circuit.Agent (Post (..))
-import Circuit.Agent.Tensor (AgentShard)
+import Circuit.Agent (AgentShard, Post (..))
 import Control.Monad (unless)
 import Data.List (find)
 import Data.Text (Text)
@@ -71,8 +70,8 @@ runDialogue alpha beta rounds = go [] 0
                     T.intercalate "\n\n" (map renderPost log)
                       <> "\n\n"
                       <> ( if n == 1
-                            then "You are beta. Review the deck above. Use ↩ for each amendment, ✓ for sections that pass."
-                            else "You are alpha. Apply all ↩ amendments from beta. Deliver the final edited card. Start with 🟢 design-review."
+                             then "You are beta. Review the deck above. Use ↩ for each amendment, ✓ for sections that pass."
+                             else "You are alpha. Apply all ↩ amendments from beta. Deliver the final edited card. Start with 🟢 design-review."
                          )
               let agent' = if n == 1 then beta else alpha
               outs <- runShardIO agent' [mkPost "human" [who] bodyText]

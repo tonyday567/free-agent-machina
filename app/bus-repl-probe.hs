@@ -10,10 +10,10 @@ module Main where
 
 import Circuit.Agent (Name, Post (..), mkPost)
 import Circuit.Agent.Framing (Stamped, stamped, unframeStored)
-import Circuit.Agent.StdPorts (ProcConfig (..), StdPorts (..), defaultProcConfig, hermesMarks, openStdPorts)
-import Circuit.Ends (Ends (..), HasDual (..), In (..), Out (..))
-import Circuit.Layer (run)
-import Control.Arrow (Kleisli (..), runKleisli)
+import Circuit.Agent.StdPorts (Frame (..), ProcConfig (..), StdPorts (..), defaultProcConfig, hermesMarks, openStdPorts)
+import Circuit.Category (K (..))
+import Circuit.Machine (Poles (..))
+import Circuit.Syntax (eval)
 import Control.Monad (void)
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
@@ -43,7 +43,7 @@ main = do
           }
 
   putStrLn "spawning hermes..."
-  pp <- runKleisli (run (openStdPorts encodeUtf8 decodeUtf8 replCfg)) ()
+  pp <- runK (eval (openStdPorts encodeUtf8 decodeUtf8 replCfg)) ()
 
   -- Startup banner: one blocking frame (up to the first ❯), deadline 60s.
   putStrLn "waiting for first prompt..."
@@ -72,7 +72,7 @@ main = do
 turn :: Bus Text -> StdPorts Text Text Text -> Name -> Text -> IO ()
 turn bus pp agentName cmd = do
   TIO.putStrLn ("human: " <> cmd)
-  runKleisli (commit (stdIn pp) outU) cmd
+  runK (commit (stdIn pp)) cmd
   void $ scribeIO bus (mkPost "human" [agentName] cmd)
   mResp <- timeout 90_000_000 (emitOne pp)
   case mResp of
@@ -90,12 +90,13 @@ turn bus pp agentName cmd = do
           case m of
             Nothing -> pure (reverse acc)
             Just t -> go (t : acc)
-    outU = companion (open :: Ends (Kleisli IO) () ())
 
 emitOne :: StdPorts Text Text c -> IO Text
-emitOne pp = runKleisli (emit (stdOut pp) inU) ()
-  where
-    Ends inU _ = open
+emitOne pp = frameText <$> runK (emit (stdOut pp)) ()
+
+frameText :: Frame Text -> Text
+frameText (Payload t) = t
+frameText (Exited ec) = "<exited " <> T.pack (show ec) <> ">"
 
 printPost :: Stamped Text -> IO ()
 printPost s =
