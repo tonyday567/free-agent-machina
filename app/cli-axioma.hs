@@ -16,11 +16,11 @@ import Data.Text.IO qualified as TIO
 import Free.Agent.Cli
   ( Cli (..),
     StderrPolicy (..),
-    cliQuery,
-    grokCli,
+    cliDeliverTo,
     kimiCli,
     parseSessionId,
   )
+import Free.Agent.Delivery (TurnResult (..), awaitTurn)
 import System.Directory
   ( createDirectoryIfMissing,
     doesFileExist,
@@ -44,6 +44,13 @@ assert msg ok =
 
 p1 :: Post Text
 p1 = mkPost "tony" ["kimi"] "hello"
+
+queryDelivery :: Cli -> FilePath -> Text -> IO Text
+queryDelivery cli dir prompt = do
+  result <- cliDeliverTo cli (dir </> "transcript.jsonl") 1 prompt >>= awaitTurn
+  pure $ case result of
+    TurnResponse response -> response
+    TurnCancelled -> ""
 
 -- | Fake CLI whose behaviour is fully known:
 --
@@ -75,10 +82,11 @@ fakeCli script sessionFile =
       cliSessionId = parseSessionId,
       cliStale = \code out ->
         code /= ExitSuccess || "No session found matching" `T.isInfixOf` out,
+      cliExhausted = \_ _ -> False,
       cliScrub = id,
       cliStderr = StderrMerge,
       cliStderrTee = Nothing,
-      cliTranscript = Nothing
+      cliSessionReport = Nothing
     }
 
 -- | Canned @kimi@ binary: emits the exact shapes kimiCli scrapes and
@@ -109,39 +117,6 @@ fakeKimiScript =
       "echo \"To resume this session: kimi -r session_fake-kimi\""
     ]
 
--- | Canned @grok@ binary: emits the exact JSON shapes grokCli scrapes —
--- a @text@ field with escapes and a @sessionId@ field; rejects --resume
--- with a restore error when FAIL_RESUME=1.
-fakeGrokScript :: String
-fakeGrokScript =
-  unlines
-    [ "#!/bin/sh",
-      "SID=\"\"",
-      "while [ $# -gt 0 ]; do",
-      "  case \"$1\" in",
-      "    --resume) SID=\"$2\"; shift 2;;",
-      "    *) shift;;",
-      "  esac",
-      "done",
-      "if [ -n \"$SID\" ] && [ \"$FAIL_RESUME\" = \"1\" ]; then",
-      "  printf '%s\\n' 'Error: Failed to restore session from remote: 404 Not Found'",
-      "  exit 0",
-      "fi",
-      "printf '%s\\n' '{'",
-      "if [ -n \"$SID\" ]; then",
-      "  cat <<EOF",
-      "  \"text\": \"grok resumed as $SID\",",
-      "  \"sessionId\": \"grok-fake-uuid\"",
-      "EOF",
-      "else",
-      "  cat <<'EOF'",
-      "  \"text\": \"line1\\nline2 \\\"quoted\\\"\",",
-      "  \"sessionId\": \"grok-fake-uuid\"",
-      "EOF",
-      "fi",
-      "printf '%s\\n' '}'"
-    ]
-
 -- | Write an executable script and put its directory first on PATH.
 installFake :: FilePath -> String -> IO ()
 installFake path contents = do
@@ -168,7 +143,7 @@ main = do
   let cli = fakeCli script sessionFile
 
   unsetEnv "FAIL_RESUME"
-  out1 <- cliQuery cli "hello\nworld"
+  out1 <- queryDelivery cli dir "hello\nworld"
   assert
     "multi-line prompt survives stdin verbatim"
     ("stdin:hello\nworld" `T.isInfixOf` out1)
@@ -176,7 +151,7 @@ main = do
   stored <- TIO.readFile sessionFile
   assert "session id persisted" (T.strip stored == "fake-42")
 
-  out2 <- cliQuery cli "again"
+  out2 <- queryDelivery cli dir "again"
   assert
     "second call resumes with stored id"
     ("argv:--resume fake-42" `T.isInfixOf` out2)
@@ -184,7 +159,7 @@ main = do
   putStrLn "stale session falls back to fresh"
   writeFile sessionFile "stale-99"
   setEnv "FAIL_RESUME" "1"
-  out3 <- cliQuery cli "third"
+  out3 <- queryDelivery cli dir "third"
   unsetEnv "FAIL_RESUME"
   assert
     "stale --resume rejected, fresh retry succeeded"
@@ -198,30 +173,27 @@ main = do
   putStrLn "kimiCli recipe against canned kimi binary"
   let fakebin = dir </> "fakebin"
       kimiSf = dir </> "kimi-session"
-      grokSf = dir </> "grok-session"
   createDirectoryIfMissing True fakebin
   installFake (fakebin </> "kimi") fakeKimiScript
-  installFake (fakebin </> "grok") fakeGrokScript
   oldPath <- getEnv "PATH"
   setEnv "PATH" (fakebin <> ":" <> oldPath)
   wipe kimiSf
-  wipe grokSf
 
   unsetEnv "FAIL_RESUME"
   let kcli = kimiCli Nothing Nothing kimiSf
-  k1 <- cliQuery kcli "hello kimi"
+  k1 <- queryDelivery kcli dir "hello kimi"
   assert
     "kimi fresh reply scrubbed of resume hint"
     (k1 == "kimi fresh\nkimi heard: hello kimi")
   kstored <- TIO.readFile kimiSf
   assert "kimi session id persisted" (T.strip kstored == "session_fake-kimi")
-  k2 <- cliQuery kcli "again"
+  k2 <- queryDelivery kcli dir "again"
   assert
     "kimi resume passes stored id"
     (k2 == "kimi resumed as session_fake-kimi\nkimi heard: again")
   writeFile kimiSf "session_old"
   setEnv "FAIL_RESUME" "1"
-  k3 <- cliQuery kcli "third"
+  k3 <- queryDelivery kcli dir "third"
   unsetEnv "FAIL_RESUME"
   assert
     "kimi stale session falls back to fresh"
@@ -229,31 +201,10 @@ main = do
   kstored3 <- TIO.readFile kimiSf
   assert "kimi new session id persisted" (T.strip kstored3 == "session_fake-kimi")
 
-  putStrLn "grokCli recipe against canned grok binary"
-  let gcli = grokCli Nothing grokSf
-  g1 <- cliQuery gcli "hello grok"
-  assert
-    "grok text field extracted and unescaped"
-    (g1 == "line1\nline2 \"quoted\"")
-  gstored <- TIO.readFile grokSf
-  assert "grok session id persisted" (T.strip gstored == "grok-fake-uuid")
-  g2 <- cliQuery gcli "again"
-  assert
-    "grok resume passes stored id"
-    (g2 == "grok resumed as grok-fake-uuid")
-  writeFile grokSf "stale-grok"
-  setEnv "FAIL_RESUME" "1"
-  g3 <- cliQuery gcli "third"
-  unsetEnv "FAIL_RESUME"
-  assert
-    "grok stale session falls back to fresh"
-    ("line1" `T.isInfixOf` g3)
-  gstored3 <- TIO.readFile grokSf
-  assert "grok new session id persisted" (T.strip gstored3 == "grok-fake-uuid")
   setEnv "PATH" oldPath
 
   putStrLn "cliBody (live seat shape)"
-  csh <- queryBody "fake" (cliQuery cli)
+  csh <- queryBody "fake" (queryDelivery cli dir)
   r4 <- runAgent csh [p1]
   assert
     "cli reply is addressed to the last sender"

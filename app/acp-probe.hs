@@ -15,15 +15,14 @@ import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Free.Agent.Acp
   ( AcpConfig (..),
-    defaultAcpConfig,
-    openAcp,
-    closeAcp,
+    PromptResult (..),
     acpInitialize,
     acpNewSession,
     acpPrompt,
-    acpReadStderr,
-    acpSetModeAuto,
-    PromptResult (..),
+    acpSetConfigOption,
+    closeAcp,
+    defaultAcpConfig,
+    openAcp,
   )
 import System.Directory (createDirectoryIfMissing, doesFileExist, removeFile)
 import System.Environment (getArgs)
@@ -77,7 +76,7 @@ main = do
   -- Step 3: auto mode (session/set_mode hangs; request_permission is broken
   -- in kimi 0.33.0 — auto routes file I/O via fs/* reverse-RPCs)
   note "--- session/set_config_option mode=auto ---"
-  (mMode, _) <- acpSetModeAuto c 15_000_000 sid
+  (mMode, _) <- acpSetConfigOption c 15_000_000 sid "mode" "auto"
   case mMode of
     Nothing -> failStep "session/set_config_option (no response)"
     Just _ -> note "  ok"
@@ -87,9 +86,6 @@ main = do
   pr <- acpPrompt c 120_000_000 sid "reply with the word: beacon"
   note ("  stopReason: " <> maybe "N/A" id (prStopReason pr))
   note ("  chunks: " <> T.pack (show (length (prUpdates pr))))
-
-  errLines <- acpReadStderr c
-  note ("  stderr: " <> errLines)
 
   closeAcp c
 
