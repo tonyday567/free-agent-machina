@@ -7,24 +7,24 @@
 -- without touching the harness.
 module Main (main) where
 
-import Circuit.Agent (AgentShard, Post (..), ioShard)
+import Circuit.Agent (Agent, Post (..), ioAgent, runAgent)
 import Control.Monad (forM, unless)
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
-import Free.Agent.Host (BareConfig (..), bareHost, hermesHostBatch, hostShard, processHost)
+import Free.Agent.Host (BareConfig (..), bareHost, hostBody, processHost)
 import Free.Agent.Host qualified as Host
 import Free.Agent.Machina
   ( ExperimentConfig (..),
-    fanInShard,
+    fanIn,
     findAddressed,
     formatLog,
+    hermesHostBatch,
     hermesHostFromCards,
     mkPost,
     printLog,
     printPost,
-    runShardIO,
   )
 import Options.Applicative
 import System.Directory (doesFileExist)
@@ -370,7 +370,7 @@ commandParser =
   subparser
     ( command "pair" (info (pairParser <**> helper) (progDesc "Hermes pair dialogue"))
         <> command "process-pair" (info (processPairParser <**> helper) (progDesc "Abbott & Costello process-backed pair"))
-        <> command "fanout" (info (fanOutParser <**> helper) (progDesc "fanOut / fanIn shard test"))
+        <> command "fanout" (info (fanOutParser <**> helper) (progDesc "fanOut / fanIn agent test"))
         <> command "fanout-animal" (info (fanOutAnimalParser <**> helper) (progDesc "fanOut / fanIn with Hermes animal-naming branches"))
         <> command "seat" (info (seatParser <**> helper) (progDesc "Seat interpretation round-trip"))
         <> command "proof" (info (proofParser <**> helper) (progDesc "3-round information-sharing proof"))
@@ -430,8 +430,8 @@ runPair opts_ = do
 
   alphaHost <- hermesHostFromCards "alpha" (cfgDesignPath cfg) (cfgProtocolPath cfg)
   betaHost <- hermesHostFromCards "beta" (cfgDesignPath cfg) (cfgProtocolPath cfg)
-  let alpha = hostShard alphaHost
-      beta = hostShard betaHost
+  let alpha = hostBody alphaHost
+      beta = hostBody betaHost
 
   let seed =
         mkPost
@@ -449,8 +449,8 @@ runPair opts_ = do
   maybeWriteOutput (cfgOutputPath cfg) finalLog
 
 runPairDialogue ::
-  AgentShard [Post Text] [Post Text] ->
-  AgentShard [Post Text] [Post Text] ->
+  Agent [Post Text] ->
+  Agent [Post Text] ->
   [Post Text] ->
   Int ->
   IO [Post Text]
@@ -474,7 +474,7 @@ runPairDialogue alpha beta log0 rounds = go log0 0
                       then "Start by writing a tight elab summary deck of the design document. Address your reply to the other agent."
                       else formatLog log_ <> "\nReply to the last message with register/semantic feedback."
                   prompt = [p {body = bodyText}]
-              outs <- runShardIO agent prompt
+              outs <- runAgent agent prompt
               let outs' = map (\o -> o {to = [other]}) outs
               if null outs'
                 then do
@@ -498,8 +498,8 @@ runProcessPair opts_ = do
   putStrLn $ "  abbott script: " <> ppoAbbott opts_
   putStrLn $ "  costello script: " <> ppoCostello opts_
 
-  let abbott = processShard "abbott" (ppoAbbott opts_) []
-      costello = processShard "costello" (ppoCostello opts_) []
+  let abbott = processAgent "abbott" (ppoAbbott opts_) []
+      costello = processAgent "costello" (ppoCostello opts_) []
 
   let seed = mkPost "costello" ["abbott"] "Who's on first?"
   putStrLn "\nseed:"
@@ -512,13 +512,13 @@ runProcessPair opts_ = do
   printLog finalLog
   maybeWriteOutput (ppoOutput opts_) finalLog
   where
-    processShard who script args =
+    processAgent who script args =
       let h = (processHost who "perl" (script : args)) {Host.hostBodyMode = Host.BodyWhole}
-       in hostShard h
+       in hostBody h
 
 runProcessDialogue ::
-  AgentShard [Post Text] [Post Text] ->
-  AgentShard [Post Text] [Post Text] ->
+  Agent [Post Text] ->
+  Agent [Post Text] ->
   [Post Text] ->
   Int ->
   IO [Post Text]
@@ -535,7 +535,7 @@ runProcessDialogue abbott costello log0 rounds = go log0 0
               putStrLn $ "No post addressed to " <> T.unpack target <> "; quiescence."
               pure log_
             Just p -> do
-              outs <- runShardIO agent [p]
+              outs <- runAgent agent [p]
               if null outs
                 then do
                   putStrLn $ T.unpack target <> " was silent; halting."
@@ -548,15 +548,15 @@ runFanOut :: FanOutOptions -> IO ()
 runFanOut opts_ = do
   putStrLn $ "fanOut / fanIn test with " <> show (foBranches opts_) <> " branches"
 
-  let echoShard :: Text -> AgentShard [Post Text] [Post Text]
-      echoShard name = hostShard (Host.Host name Host.BodyWhole (\bodies -> pure [name <> ": " <> T.unwords bodies]))
+  let echoAgent :: Text -> Agent [Post Text]
+      echoAgent name = hostBody (Host.Host name Host.BodyWhole (\bodies -> pure [name <> ": " <> T.unwords bodies]))
 
-      branches = map (echoShard . ("branch" <>) . T.pack . show) [1 .. foBranches opts_]
+      branches = map (echoAgent . ("branch" <>) . T.pack . show) [1 .. foBranches opts_]
       summary = concat
-      sh = fanInShard summary branches
+      agent = fanIn summary branches
 
   let seed = mkPost "human" ["fanin"] "hello"
-  outs <- runShardIO sh [seed]
+  outs <- runAgent agent [seed]
 
   putStrLn "\n--- fanIn outputs ---"
   printLog outs
@@ -580,8 +580,8 @@ runFanOutAnimal opts_ = do
               "",
               protocolDoc
             ]
-        host = hermesHostBatch who systemPrompt Nothing Nothing True (T.unpack who <> ".sid") Nothing
-    pure (hostShard host)
+    host <- hermesHostBatch who systemPrompt Nothing Nothing True (T.unpack who <> ".sid") Nothing
+    pure (hostBody host)
 
   let seedBody = maybe "Name one animal." ("Name the animal: " <>) (foaSameAnimal opts_)
       seed = mkPost "human" ["fanin"] seedBody
@@ -591,13 +591,13 @@ runFanOutAnimal opts_ = do
             present = filter (not . T.null) names
             joined = T.intercalate ", " present
          in [mkPost "fanin" ["human"] joined]
-      sh = fanInShard summary branches
+      agent = fanIn summary branches
 
   putStrLn "\nseed:"
   printPost seed
   putStrLn ""
 
-  outs <- runShardIO sh [seed]
+  outs <- runAgent agent [seed]
 
   putStrLn "\n--- fanIn outputs ---"
   printLog outs
@@ -612,21 +612,21 @@ runSeat opts_ = do
   -- surviving vocabulary. The old probe seated
   -- @fanInSeat concat [pipelineSeat (mapP id), pipelineSeat (mapP id)]@ —
   -- two identity pipelines fan-in-summarized by concat — so both the
-  -- shard interpretation and the pure behaviour append the input batch
+  -- agent interpretation and the pure behaviour append the input batch
   -- to itself.
-  let shard = ioShard (\posts -> pure (posts ++ posts))
+  let agent = ioAgent (\posts -> pure (posts ++ posts))
       behaviour posts = posts ++ posts
 
   let seed = [mkPost "human" ["seat"] "test"]
-  shardOuts <- runShardIO shard seed
+  agentOuts <- runAgent agent seed
   let pureOuts = behaviour seed
 
-  putStrLn "\n--- shard interpretation ---"
-  printLog shardOuts
+  putStrLn "\n--- agent interpretation ---"
+  printLog agentOuts
   putStrLn "\n--- pure behaviour ---"
   printLog pureOuts
 
-  maybeWriteOutput (soOutput opts_) shardOuts
+  maybeWriteOutput (soOutput opts_) agentOuts
 
 runProof :: ProofOptions -> IO ()
 runProof opts_ = do
@@ -643,8 +643,8 @@ runProof opts_ = do
 
   alphaHost <- hermesHostFromCards "alpha" design protocol
   betaHost <- hermesHostFromCards "beta" design protocol
-  let alpha = hostShard alphaHost
-      beta = hostShard betaHost
+  let alpha = hostBody alphaHost
+      beta = hostBody betaHost
 
   let seedBody =
         "Round 1 instruction: the secret animal is '"
@@ -709,8 +709,8 @@ runApiProof opts_ = do
               ]
           )
 
-  let alpha = hostShard (mkAgentHost "alpha")
-      beta = hostShard (mkAgentHost "beta")
+  let alpha = hostBody (mkAgentHost "alpha")
+      beta = hostBody (mkAgentHost "beta")
 
   let seedBody =
         "Round 1 instruction: the secret animal is '"
@@ -749,12 +749,12 @@ runCompareHosts opts_ = do
   putStrLn $ "  protocol: " <> protocol
 
   hermesAlphaHost <- hermesHostFromCards "alpha" design protocol
-  let hermesAlpha = hostShard hermesAlphaHost
+  let hermesAlpha = hostBody hermesAlphaHost
 
   designDoc <- TIO.readFile design
   protocolDoc <- TIO.readFile protocol
   let apiAlpha =
-        hostShard $
+        hostBody $
           bareHost
             ( BareConfig
                 { agentName = "alpha",
@@ -794,11 +794,11 @@ runCompareHosts opts_ = do
   putStrLn ""
 
   putStrLn "--- Hermes response ---"
-  hermesOuts <- runShardIO hermesAlpha [seed]
+  hermesOuts <- runAgent hermesAlpha [seed]
   printLog hermesOuts
 
   putStrLn "\n--- API response ---"
-  apiOuts <- runShardIO apiAlpha [seed]
+  apiOuts <- runAgent apiAlpha [seed]
   printLog apiOuts
 
   let hermesText = T.unwords (map body hermesOuts)
@@ -812,8 +812,8 @@ runCompareHosts opts_ = do
   maybeWriteOutput (chOutput opts_) (hermesOuts ++ apiOuts)
 
 runProofDialogue ::
-  AgentShard [Post Text] [Post Text] ->
-  AgentShard [Post Text] [Post Text] ->
+  Agent [Post Text] ->
+  Agent [Post Text] ->
   Text ->
   [Post Text] ->
   IO [Post Text]
@@ -831,7 +831,7 @@ runProofDialogue alpha beta animal log0 = go log0 (0 :: Int)
                   <> "' in your reply. "
                   <> "Start your reply with 🟡 motion."
               prompt = [mkPost "human" ["alpha"] promptBody]
-          outs <- runShardIO alpha prompt
+          outs <- runAgent alpha prompt
           let outs' = map (\o -> o {to = ["beta"]}) outs
           mapM_ printPost outs'
           go (outs' ++ log_) (n + 1)
@@ -849,7 +849,7 @@ runProofDialogue alpha beta animal log0 = go log0 (0 :: Int)
                       <> animal
                       <> "'."
                   prompt = [p {body = bodyText}]
-              outs <- runShardIO beta prompt
+              outs <- runAgent beta prompt
               let outs' = map (\o -> o {to = ["alpha"]}) outs
               mapM_ printPost outs'
               go (outs' ++ log_) (n + 1)
@@ -867,7 +867,7 @@ runProofDialogue alpha beta animal log0 = go log0 (0 :: Int)
                       <> animal
                       <> "'."
                   prompt = [p {body = bodyText}]
-              outs <- runShardIO alpha prompt
+              outs <- runAgent alpha prompt
               let outs' = map (\o -> o {to = ["human"]}) outs
               mapM_ printPost outs'
               go (outs' ++ log_) (n + 1)
@@ -878,7 +878,7 @@ runList = do
   putStrLn $ name <> " experiments:"
   putStrLn "  pair          Hermes pair dialogue"
   putStrLn "  process-pair  Abbott & Costello process-backed pair"
-  putStrLn "  fanout        fanOut / fanIn shard test"
+  putStrLn "  fanout        fanOut / fanIn agent test"
   putStrLn "  fanout-animal fanOut / fanIn with Hermes animal-naming branches"
   putStrLn "  seat          Seat interpretation round-trip"
   putStrLn "  proof         3-round information-sharing proof (Hermes)"

@@ -2,31 +2,28 @@
 
 -- | Two real Hermes agents wired through a shared addressed log.
 --
--- Each agent is an 'AgentShard [Post Text] [Post Text]' backed by
+-- Each agent is an 'Agent [Post Text]' backed by
 -- @hermes chat -q@.  Context is carried explicitly in the post body.
 module Main (main) where
 
-import Circuit.Agent (AgentShard, Post (..))
+import Circuit.Agent (Agent, Post (..), mkPost, runAgent)
 import Control.Monad (unless)
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
-import Free.Agent.Host (hostShard)
-import Free.Agent.Machina (hermesHostFromCards, runShardIO)
+import Free.Agent.Host (hostBody)
+import Free.Agent.Machina (hermesHostFromCards)
 import System.Directory (doesFileExist)
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
 import Prelude
 
-mkPost :: Text -> [Text] -> Text -> Post Text
-mkPost f t b = Post f t [] b
-
--- | Build a shard after reading the design and protocol files.
-agentShard :: Text -> FilePath -> FilePath -> IO (AgentShard [Post Text] [Post Text])
-agentShard who designPath protocolPath = do
+-- | Build an agent after reading the design and protocol files.
+agentBody :: Text -> FilePath -> FilePath -> IO (Agent [Post Text])
+agentBody who designPath protocolPath = do
   host_ <- hermesHostFromCards who designPath protocolPath
-  pure (hostShard host_)
+  pure (hostBody host_)
 
 -- | Collapse multi-post output into a single post with joined body.
 collapse :: [Post Text] -> [Post Text]
@@ -43,8 +40,8 @@ haltMark :: Text -> Bool
 haltMark = T.isInfixOf "🟢"
 
 runDialogue ::
-  AgentShard [Post Text] [Post Text] ->
-  AgentShard [Post Text] [Post Text] ->
+  Agent [Post Text] ->
+  Agent [Post Text] ->
   Int ->
   IO [Post Text]
 runDialogue alpha beta rounds = go [] 0
@@ -52,7 +49,7 @@ runDialogue alpha beta rounds = go [] 0
     go log n
       | n >= rounds = pure log
       | n == 0 = do
-          outs <- runShardIO alpha [mkPost "human" ["alpha"] "Write an elab deck of the design document. Start with 🟡 design-review."]
+          outs <- runAgent alpha [mkPost "human" ["alpha"] "Write an elab deck of the design document. Start with 🟡 design-review."]
           let post = collapse (map (\o -> o {to = ["beta"]}) outs)
           mapM_ printPost post
           go (post ++ log) 1
@@ -74,7 +71,7 @@ runDialogue alpha beta rounds = go [] 0
                              else "You are alpha. Apply all ↩ amendments from beta. Deliver the final edited card. Start with 🟢 design-review."
                          )
               let agent' = if n == 1 then beta else alpha
-              outs <- runShardIO agent' [mkPost "human" [who] bodyText]
+              outs <- runAgent agent' [mkPost "human" [who] bodyText]
               let post = collapse (map (\o -> o {to = [other]}) outs)
               if null post
                 then do
@@ -113,8 +110,8 @@ main = do
   putStrLn $ "  design: " <> designPath
   putStrLn $ "  protocol: " <> protocolPath
 
-  alpha <- agentShard "alpha" designPath protocolPath
-  beta <- agentShard "beta" designPath protocolPath
+  alpha <- agentBody "alpha" designPath protocolPath
+  beta <- agentBody "beta" designPath protocolPath
 
   putStrLn "\n--- round 1: alpha writes deck ---\n"
 

@@ -7,8 +7,8 @@
 -- behaviour is fully known.
 module Main (main) where
 
-import Circuit.Agent (Post (..), mkPost, replyTo)
-import Circuit.Agent.Query (queryShard, runShardIO)
+import Circuit.Agent (Post (..), mkPost, replyTo, runAgent)
+import Circuit.Agent.Query (queryBody)
 import Control.Monad (when)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -252,9 +252,9 @@ main = do
   assert "grok new session id persisted" (T.strip gstored3 == "grok-fake-uuid")
   setEnv "PATH" oldPath
 
-  putStrLn "cliShard (live seat shape)"
-  csh <- queryShard "fake" (cliQuery cli)
-  r4 <- runShardIO csh [p1]
+  putStrLn "cliBody (live seat shape)"
+  csh <- queryBody "fake" (cliQuery cli)
+  r4 <- runAgent csh [p1]
   assert
     "cli reply is addressed to the last sender"
     ( case r4 of
