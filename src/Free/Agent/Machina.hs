@@ -135,12 +135,9 @@ mkPost = Post.mkPost
 findAddressed :: [Text] -> [Post Text Text] -> Maybe (Post Text Text)
 findAddressed names log_ = find (\p -> any (\n -> n `elem` to p) names) log_
 
--- The fan-in / fan-out agent combinators used by the wiring experiments
--- lived in @Circuit.Agent.Tensor@; the substrate folded that module into
--- 'Circuit.Agent' (wave X) without carrying them.  They are reinstated
--- here with their original semantics: every branch runs in isolation on
--- the same input batch (private scratch state), and only branch emits
--- rejoin the main stream.
+-- The fan-in / fan-out combinators run every branch in isolation on the
+-- same input batch (private scratch state); only branch emits rejoin the
+-- main stream.
 
 -- | Fan-out: every branch agent runs in isolation on the same input batch
 -- (its own birth and drain), and the emits are concatenated in branch order.

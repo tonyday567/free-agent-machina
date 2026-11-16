@@ -12,7 +12,7 @@
 -- convention).
 module Main (main) where
 
-import Circuit.Agent.StdPorts (ProcMarks (..), splitFrame)
+import Free.Agent.StdPorts (ProcMarks (..), splitFrame)
 import Control.Monad (unless)
 import Data.Aeson (Value (..), eitherDecodeStrict, encode, object, (.=))
 import Data.Aeson.Key qualified as K

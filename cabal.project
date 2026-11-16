@@ -2,7 +2,6 @@ packages:
   .
   ../../haskell/circuits/circuits.cabal
   ../../haskell/circuits-diff/circuits-diff.cabal
-  ../../haskell/circuits-agent/circuits-agent.cabal
   ../../haskell/circuits-mat/circuits-mat.cabal
   ../../haskell/circuits-parser/circuits-parser.cabal
   ../../haskell/circuits-prob/circuits-prob.cabal

@@ -13,11 +13,10 @@
 -- when the child dies (rendered here as @\<exited ...\>@).
 module Main (main) where
 
-import Circuit.Agent.StdPorts
+import Free.Agent.StdPorts
   ( Frame (..),
     ProcConfig (..),
     StdPorts (..),
-    defaultProcConfig,
     hermesMarks,
     openStdPorts,
   )
@@ -40,11 +39,12 @@ main = do
         [] -> ("hermes", ["--cli"])
         (c : as) -> (c, as)
       cfg =
-        defaultProcConfig
+        ProcConfig
           { procCommand = cmd,
             procArgs = cmdArgs,
             procWorkingDir = "/Users/tonyday567/coffee",
-            procMarks = hermesMarks
+            procMarks = hermesMarks,
+            procMergeStderr = False
           }
 
   putStrLn $ "spawning: " <> cmd <> " " <> unwords cmdArgs

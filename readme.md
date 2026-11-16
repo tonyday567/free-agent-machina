@@ -1,6 +1,6 @@
 # free-agent-machina
 
-> Experiment harness for the free-agent / circuits-agent agent tower.
+> Experiment harness for the free-agent / circuits agent tower.
 
 Companion to [`free-agent`](https://github.com/tonyday567/free-agent). This
 package lives under `~/machina/` so that experiment runners, CLI tooling, and
