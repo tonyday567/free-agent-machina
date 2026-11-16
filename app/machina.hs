@@ -7,7 +7,8 @@
 -- without touching the harness.
 module Main (main) where
 
-import Circuit.Agent (Agent, Post (..), ioAgent, runAgent)
+import Circuit.Agent (Agent, ioAgent, runAgent)
+import Circuit.Post (Post (..))
 import Control.Monad (forM, unless)
 import Data.List (find)
 import Data.Text (Text)
@@ -402,7 +403,7 @@ ensureFile path = do
     putStrLn $ "file not found: " <> path
     exitFailure
 
-maybeWriteOutput :: Maybe FilePath -> [Post Text] -> IO ()
+maybeWriteOutput :: Maybe FilePath -> [Post Text Text] -> IO ()
 maybeWriteOutput Nothing _ = pure ()
 maybeWriteOutput (Just path) log_ = do
   TIO.writeFile path (formatLog log_)
@@ -449,11 +450,11 @@ runPair opts_ = do
   maybeWriteOutput (cfgOutputPath cfg) finalLog
 
 runPairDialogue ::
-  Agent [Post Text] ->
-  Agent [Post Text] ->
-  [Post Text] ->
+  Agent [Post Text Text] ->
+  Agent [Post Text Text] ->
+  [Post Text Text] ->
   Int ->
-  IO [Post Text]
+  IO [Post Text Text]
 runPairDialogue _ _ log0 0 = pure log0
 runPairDialogue alpha beta log0 rounds = go log0 0
   where
@@ -517,11 +518,11 @@ runProcessPair opts_ = do
        in hostBody h
 
 runProcessDialogue ::
-  Agent [Post Text] ->
-  Agent [Post Text] ->
-  [Post Text] ->
+  Agent [Post Text Text] ->
+  Agent [Post Text Text] ->
+  [Post Text Text] ->
   Int ->
-  IO [Post Text]
+  IO [Post Text Text]
 runProcessDialogue _ _ log0 0 = pure log0
 runProcessDialogue abbott costello log0 rounds = go log0 0
   where
@@ -548,7 +549,7 @@ runFanOut :: FanOutOptions -> IO ()
 runFanOut opts_ = do
   putStrLn $ "fanOut / fanIn test with " <> show (foBranches opts_) <> " branches"
 
-  let echoAgent :: Text -> Agent [Post Text]
+  let echoAgent :: Text -> Agent [Post Text Text]
       echoAgent name = hostBody (Host.Host name Host.BodyWhole (\bodies -> pure [name <> ": " <> T.unwords bodies]))
 
       branches = map (echoAgent . ("branch" <>) . T.pack . show) [1 .. foBranches opts_]
@@ -812,11 +813,11 @@ runCompareHosts opts_ = do
   maybeWriteOutput (chOutput opts_) (hermesOuts ++ apiOuts)
 
 runProofDialogue ::
-  Agent [Post Text] ->
-  Agent [Post Text] ->
+  Agent [Post Text Text] ->
+  Agent [Post Text Text] ->
   Text ->
-  [Post Text] ->
-  IO [Post Text]
+  [Post Text Text] ->
+  IO [Post Text Text]
 runProofDialogue alpha beta animal log0 = go log0 (0 :: Int)
   where
     go log_ (n :: Int)

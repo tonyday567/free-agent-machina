@@ -22,8 +22,9 @@ module Free.Agent.Machina
   )
 where
 
-import Circuit.Agent (Agent, Post (..), PostId, ioAgent, runAgent)
-import Circuit.Agent qualified as Agent
+import Circuit.Agent (Agent, ioAgent, runAgent)
+import Circuit.Post (Post (..), PostId)
+import Circuit.Post qualified as Post
 import Data.IORef (atomicModifyIORef', newIORef)
 import Data.List (find)
 import Data.Maybe (fromMaybe)
@@ -103,7 +104,7 @@ hermesHostFromCards who designPath protocolPath = do
   hermesHostBatch who systemPrompt Nothing Nothing True sessionFile Nothing
 
 -- | Pretty-print one post.
-printPost :: Post Text -> IO ()
+printPost :: Post Text Text -> IO ()
 printPost p =
   putStrLn $
     T.unpack (from p)
@@ -113,11 +114,11 @@ printPost p =
       <> T.unpack (body p)
 
 -- | Pretty-print a log, newest first.
-printLog :: [Post Text] -> IO ()
+printLog :: [Post Text Text] -> IO ()
 printLog = mapM_ printPost
 
 -- | Format a log as text, newest first.
-formatLog :: [Post Text] -> Text
+formatLog :: [Post Text Text] -> Text
 formatLog =
   T.unlines
     . map
@@ -127,11 +128,11 @@ formatLog =
     . reverse
 
 -- | Helper to construct a post.
-mkPost :: Text -> [Text] -> Text -> Post Text
-mkPost = Agent.mkPost
+mkPost :: Text -> [Text] -> Text -> Post Text Text
+mkPost = Post.mkPost
 
 -- | Find the first post addressed to one of the given names.
-findAddressed :: [Text] -> [Post Text] -> Maybe (Post Text)
+findAddressed :: [Text] -> [Post Text Text] -> Maybe (Post Text Text)
 findAddressed names log_ = find (\p -> any (\n -> n `elem` to p) names) log_
 
 -- The fan-in / fan-out agent combinators used by the wiring experiments
@@ -144,16 +145,16 @@ findAddressed names log_ = find (\p -> any (\n -> n `elem` to p) names) log_
 -- | Fan-out: every branch agent runs in isolation on the same input batch
 -- (its own birth and drain), and the emits are concatenated in branch order.
 fanOut ::
-  [Agent [Post Text]] ->
-  Agent [Post Text]
+  [Agent [Post Text Text]] ->
+  Agent [Post Text Text]
 fanOut shs =
   ioAgent (\s -> concat <$> traverse (`runAgent` s) shs)
 
 -- | Fan-in: fan-out, then collapse the collected branch outputs with the
 -- supplied summary function.
 fanIn ::
-  ([[Post Text]] -> [Post Text]) ->
-  [Agent [Post Text]] ->
-  Agent [Post Text]
+  ([[Post Text Text]] -> [Post Text Text]) ->
+  [Agent [Post Text Text]] ->
+  Agent [Post Text Text]
 fanIn summary shs =
   ioAgent (\s -> summary <$> traverse (`runAgent` s) shs)

@@ -2,11 +2,12 @@
 
 -- | Two real Hermes agents wired through a shared addressed log.
 --
--- Each agent is an 'Agent [Post Text]' backed by
+-- Each agent is an 'Agent [Post Text Text]' backed by
 -- @hermes chat -q@.  Context is carried explicitly in the post body.
 module Main (main) where
 
-import Circuit.Agent (Agent, Post (..), mkPost, runAgent)
+import Circuit.Agent (Agent, runAgent)
+import Circuit.Post (Post (..), mkPost)
 import Control.Monad (unless)
 import Data.List (find)
 import Data.Text (Text)
@@ -20,17 +21,17 @@ import System.Exit (exitFailure)
 import Prelude
 
 -- | Build an agent after reading the design and protocol files.
-agentBody :: Text -> FilePath -> FilePath -> IO (Agent [Post Text])
+agentBody :: Text -> FilePath -> FilePath -> IO (Agent [Post Text Text])
 agentBody who designPath protocolPath = do
   host_ <- hermesHostFromCards who designPath protocolPath
   pure (hostBody host_)
 
 -- | Collapse multi-post output into a single post with joined body.
-collapse :: [Post Text] -> [Post Text]
+collapse :: [Post Text Text] -> [Post Text Text]
 collapse [] = []
 collapse ps@(p : _) = [p {body = T.intercalate "\n" (map body ps)}]
 
-printPost :: Post Text -> IO ()
+printPost :: Post Text Text -> IO ()
 printPost p = do
   putStrLn $ T.unpack (from p) <> " -> " <> T.unpack (T.intercalate "," (to p)) <> ":"
   TIO.putStrLn (body p)
@@ -40,10 +41,10 @@ haltMark :: Text -> Bool
 haltMark = T.isInfixOf "🟢"
 
 runDialogue ::
-  Agent [Post Text] ->
-  Agent [Post Text] ->
+  Agent [Post Text Text] ->
+  Agent [Post Text Text] ->
   Int ->
-  IO [Post Text]
+  IO [Post Text Text]
 runDialogue alpha beta rounds = go [] 0
   where
     go log n

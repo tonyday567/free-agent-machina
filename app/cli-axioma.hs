@@ -7,8 +7,9 @@
 -- behaviour is fully known.
 module Main (main) where
 
-import Circuit.Agent (Post (..), mkPost, replyTo, runAgent)
+import Circuit.Agent (runAgent)
 import Circuit.Agent.Query (queryBody)
+import Circuit.Post (Post (..), mkPost, replyTo)
 import Control.Monad (when)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -42,7 +43,7 @@ assert msg ok =
       putStrLn ("  FAIL " ++ msg)
       exitFailure
 
-p1 :: Post Text
+p1 :: Post Text Text
 p1 = mkPost "tony" ["kimi"] "hello"
 
 queryDelivery :: Cli -> FilePath -> Text -> IO Text
