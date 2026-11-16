@@ -22,7 +22,7 @@ module Free.Agent.Machina
   )
 where
 
-import Circuit.Agent (Agent, ioAgent, runAgent)
+import Free.Agent.Agent (Agent, ioAgent, runAgent)
 import Circuit.Post (Post (..), PostId)
 import Circuit.Post qualified as Post
 import Data.IORef (atomicModifyIORef', newIORef)

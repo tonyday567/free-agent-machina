@@ -6,7 +6,7 @@
 -- @hermes chat -q@.  Context is carried explicitly in the post body.
 module Main (main) where
 
-import Circuit.Agent (Agent, runAgent)
+import Free.Agent.Agent (Agent, runAgent)
 import Circuit.Post (Post (..), mkPost)
 import Control.Monad (unless)
 import Data.List (find)

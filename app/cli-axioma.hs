@@ -2,13 +2,13 @@
 
 -- | Operational oracles for 'Free.Agent.Cli'.
 --
--- The pure/data oracles live in 'circuits-agent' ('circuits-agent-axioma').
+-- The pure/data oracles live in 'free-agent' ('free-agent-axioma').
 -- This executable checks the live-CLI machinery against fake binaries whose
 -- behaviour is fully known.
 module Main (main) where
 
-import Circuit.Agent (runAgent)
-import Circuit.Agent.Query (queryBody)
+import Free.Agent.Agent (runAgent)
+import Free.Agent.Query (queryBody)
 import Circuit.Post (Post (..), mkPost, replyTo)
 import Control.Monad (when)
 import Data.Text (Text)

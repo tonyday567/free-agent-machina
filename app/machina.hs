@@ -7,7 +7,7 @@
 -- without touching the harness.
 module Main (main) where
 
-import Circuit.Agent (Agent, ioAgent, runAgent)
+import Free.Agent.Agent (Agent, ioAgent, runAgent)
 import Circuit.Post (Post (..))
 import Control.Monad (forM, unless)
 import Data.List (find)
