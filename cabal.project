@@ -7,8 +7,7 @@ packages:
   ../../haskell/circuits-prob/circuits-prob.cabal
   ../../haskell/circuits-rel/circuits-rel.cabal
   ../../haskell/free-agent/free-agent.cabal
-  ../../haskell/bus-flow/bus-flow.cabal
-  ../../haskell/harpie/harpie.cabal
+  ../../haskell/numhask-array/numhask-array.cabal
   ../../haskell/numhask/numhask.cabal
   ../../haskell/circuits-stats/circuits-stats.cabal
   ../../haskell/circuits-diagrams/circuits-diagrams.cabal

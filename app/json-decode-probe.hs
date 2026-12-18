@@ -19,11 +19,13 @@ import Prelude
 main :: IO ()
 main = do
   args <- getArgs
-  let files = if null args
-        then [ "/Users/tonyday567/.config/free-agent/log.jsonl"
-             , "/Users/tonyday567/pit/bus/log.jsonl.swarm-backup"
-             ]
-        else args
+  let files =
+        if null args
+          then
+            [ "/Users/tonyday567/.config/free-agent/log.jsonl",
+              "/Users/tonyday567/pit/bus/log.jsonl.swarm-backup"
+            ]
+          else args
   mapM_ probeFile files
 
 probeFile :: FilePath -> IO ()
