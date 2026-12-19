@@ -1,4 +1,5 @@
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeApplications #-}
 
 module Free.Agent.Machina.Evidence
   ( EvidenceArtifact (..),
@@ -34,13 +35,32 @@ module Free.Agent.Machina.Evidence
     readDirectResponse,
     directToolCalls,
     directReport,
+    DshSessionLog (..),
+    DshSessionHeader (..),
+    DshSessionEvent (..),
+    DshTokenUsage (..),
+    DshAttempt (..),
+    DshOccupancy (..),
+    DshCompaction (..),
+    DshBusPost (..),
+    DshCrossReference (..),
+    parseDshSessionLog,
+    readDshSessionLog,
+    dshAttempts,
+    dshOccupancy,
+    dshCompactions,
+    dshSurfaceReplacements,
+    dshReport,
+    readDshBusPosts,
+    dshCrossReference,
+    dshCrossReport,
     valueAt,
     textAt,
     tally,
   )
 where
 
-import Control.Exception (IOException, displayException, try)
+import Control.Exception (IOException, displayException, evaluate, try)
 import Control.Monad (forM)
 import Data.Aeson (FromJSON (..), Result (..), Value (..), eitherDecodeStrict, encode, fromJSON, withObject, (.:), (.:?))
 import Data.Aeson.Key qualified as Key
@@ -55,13 +75,15 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding (decodeUtf8, encodeUtf8)
+import Data.Text.Encoding (decodeUtf8, decodeUtf8With, encodeUtf8)
+import Data.Text.Encoding.Error (lenientDecode)
 import Data.Time.Clock (UTCTime, diffUTCTime)
 import FreeAgent.Backend (BackendEvidence (..), BackendOutcome (..))
-import System.Directory (createDirectoryIfMissing)
+import System.Directory (createDirectoryIfMissing, doesFileExist)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
-import System.Process (readProcessWithExitCode)
+import System.IO (hClose)
+import System.Process (CreateProcess (..), StdStream (CreatePipe), createProcess, proc, readProcessWithExitCode, waitForProcess)
 
 -- Native capture artifacts -----------------------------------------------------
 
@@ -547,6 +569,570 @@ acpReport frames =
     chunkStats kind =
       let chunks = [text | frame <- frames, acpUpdateKind frame == Just kind, Just text <- [textAt ["params", "update", "content", "text"] (acpPayload frame)]]
        in T.pack (show (length chunks)) <> " / " <> T.pack (show (sum (map T.length chunks))) <> " characters"
+
+-- DSH native session logs -----------------------------------------------------
+
+-- Native DSH SessionEvent types are kept verbatim in 'dshEventType'; event
+-- payloads remain lossless JSON in 'dshEventData' / 'dshEventRaw'. Nothing is
+-- renamed into a bus vocabulary.
+
+data DshSessionLog = DshSessionLog
+  { dshHeader :: DshSessionHeader,
+    dshEvents :: [DshSessionEvent]
+  }
+  deriving (Eq, Show)
+
+data DshSessionHeader = DshSessionHeader
+  { dshHeaderRaw :: Value,
+    dshHeaderVersion :: Int,
+    dshHeaderId :: Text,
+    dshHeaderCreatedAt :: Int64,
+    dshHeaderCwd :: Maybe Text,
+    dshHeaderIsSeeded :: Maybe Bool,
+    dshHeaderDelegationDepth :: Maybe Int
+  }
+  deriving (Eq, Show)
+
+data DshSessionEvent = DshSessionEvent
+  { dshEventType :: Text,
+    dshEventSeq :: Int64,
+    dshEventTime :: Int64,
+    dshEventData :: Value,
+    dshEventSurfaceOp :: Maybe Value,
+    dshEventSourceEventSeqs :: Maybe Value,
+    dshEventIgnorable :: Maybe Bool,
+    dshEventRaw :: Value
+  }
+  deriving (Eq, Show)
+
+data DshTokenUsage = DshTokenUsage
+  { dshUsageInputTokens :: Int64,
+    dshUsageOutputTokens :: Int64,
+    dshUsageTotalTokens :: Maybe Int64,
+    dshUsageCacheReadTokens :: Maybe Int64,
+    dshUsageCacheWriteTokens :: Maybe Int64,
+    dshUsageReasoningTokens :: Maybe Int64
+  }
+  deriving (Eq, Show)
+
+data DshAttempt = DshAttempt
+  { dshAttemptEventType :: Text,
+    dshAttemptSeq :: Int64,
+    dshAttemptTime :: Int64,
+    dshAttemptTurn :: Maybe Int,
+    dshAttemptStep :: Maybe Int,
+    dshAttemptUsage :: Maybe DshTokenUsage,
+    dshAttemptUsageSource :: Maybe Text,
+    dshAttemptFinishKind :: Maybe Text,
+    dshAttemptFailureCode :: Maybe Text,
+    dshAttemptFailureMessage :: Maybe Text
+  }
+  deriving (Eq, Show)
+
+data DshOccupancy = DshOccupancy
+  { dshOccUsageEventType :: Maybe Text,
+    dshOccUsageSeq :: Maybe Int64,
+    dshOccUsage :: Maybe DshTokenUsage,
+    dshOccPressureTokens :: Maybe Int64,
+    dshOccContextWindow :: Maybe Int64,
+    dshOccRoute :: Maybe Text
+  }
+  deriving (Eq, Show)
+
+data DshCompaction = DshCompaction
+  { dshCompType :: Text,
+    dshCompSeq :: Int64,
+    dshCompTime :: Int64,
+    dshCompId :: Maybe Text,
+    dshCompTurn :: Maybe Int,
+    dshCompShadowedRange :: Maybe (Int64, Int64),
+    dshCompShadowedSeqs :: [Int64],
+    dshCompShadowedTokenCount :: Maybe Int64,
+    dshCompSummaryText :: Maybe Text,
+    dshCompProvider :: Maybe Text,
+    dshCompModel :: Maybe Text,
+    dshCompUsage :: Maybe DshTokenUsage,
+    dshCompError :: Maybe Text,
+    dshCompData :: Value
+  }
+  deriving (Eq, Show)
+
+data DshBusPost = DshBusPost
+  { dshBusPostId :: Maybe Int64,
+    dshBusPostTimestamp :: Maybe Text,
+    dshBusPostFrom :: [Text],
+    dshBusPostTo :: [Text],
+    dshBusPostEdge :: [Int64],
+    dshBusPostText :: Text,
+    dshBusPostRaw :: Value
+  }
+  deriving (Eq, Show)
+
+data DshCrossReference = DshCrossReference
+  { dshCrossNativeSession :: Text,
+    dshCrossAcpSessions :: [Text],
+    dshCrossSessionIdsAgree :: Bool,
+    dshCrossNativeRoute :: Maybe Text,
+    dshCrossAcpConfigCurrent :: [Text],
+    dshCrossAcpErrors :: [Text],
+    dshCrossNativeFailures :: [Text],
+    dshCrossBusPostCount :: Int,
+    dshCrossBusFailurePosts :: [DshBusPost],
+    dshCrossBusFailureIds :: [Int64],
+    dshCrossErrorAgreement :: Bool,
+    dshCrossNativeReplies :: Int,
+    dshCrossNativeToolCalls :: Int,
+    dshCrossNativeUsageSamples :: Int,
+    dshCrossNativeCompactions :: Int,
+    dshCrossAcpUpdates :: Int,
+    dshCrossOccupancy :: DshOccupancy
+  }
+  deriving (Eq, Show)
+
+readDshSessionLog :: FilePath -> IO (Either Text DshSessionLog)
+readDshSessionLog path = do
+  bytes <- BS.readFile path
+  let zstdMagic = BS.pack [0x28, 0xb5, 0x2f, 0xfd]
+      compressed = ".zstd" `T.isSuffixOf` T.pack path || zstdMagic `BS.isPrefixOf` bytes
+  raw <- if compressed then decompressDshZstd path else pure (Right bytes)
+  pure (raw >>= parseDshSessionLog path)
+
+decompressDshZstd :: FilePath -> IO (Either Text BS.ByteString)
+decompressDshZstd path = do
+  homebrew <- doesFileExist "/opt/homebrew/bin/zstd"
+  let command = if homebrew then "/opt/homebrew/bin/zstd" else "zstd"
+  readBytesProcess command ["-dc", path]
+
+readBytesProcess :: FilePath -> [String] -> IO (Either Text BS.ByteString)
+readBytesProcess command arguments = do
+  result <-
+    try @IOException $ do
+      (_, Just stdoutHandle, Just stderrHandle, handle) <-
+        createProcess (proc command arguments) {std_out = CreatePipe, std_err = CreatePipe}
+      output <- BS.hGetContents stdoutHandle
+      errors <- BS.hGetContents stderrHandle
+      hClose stdoutHandle
+      hClose stderrHandle
+      exitCode <- waitForProcess handle
+      _ <- evaluate (BS.length output)
+      _ <- evaluate (BS.length errors)
+      pure (exitCode, output, errors)
+  pure $ case result of
+    Left err -> Left (T.pack (displayException err))
+    Right (ExitSuccess, output, _) -> Right output
+    Right (ExitFailure code, _, errors) ->
+      Left ("zstd exited " <> T.pack (show code) <> ": " <> decodeUtf8With lenientDecode errors)
+
+parseDshSessionLog :: FilePath -> BS.ByteString -> Either Text DshSessionLog
+parseDshSessionLog path bytes =
+  case filter (not . BS.null) (BS.split 10 bytes) of
+    [] -> Left (T.pack path <> ": empty DSH session log")
+    (headerLine : eventLines) -> do
+      headerValue <- decodeLine (1 :: Int) headerLine
+      header <- parseHeader (1 :: Int) headerValue
+      events <- traverse (\(number, line) -> decodeLine number line >>= parseEvent number) (zip [(2 :: Int) ..] eventLines)
+      pure (DshSessionLog header events)
+  where
+    decodeLine number line = case eitherDecodeStrict line of
+      Left why -> Left (T.pack path <> ":" <> T.pack (show number) <> ": " <> T.pack why)
+      Right value -> Right value
+    parseHeader number value = case (textAt ["type"] value, valueAt ["version"] value >>= jsonInt, textAt ["id"] value, valueAt ["createdAt"] value >>= jsonInt64) of
+      (Just "session", Just version, Just ident, Just createdAt) ->
+        Right
+          DshSessionHeader
+            { dshHeaderRaw = value,
+              dshHeaderVersion = version,
+              dshHeaderId = ident,
+              dshHeaderCreatedAt = createdAt,
+              dshHeaderCwd = textAt ["cwd"] value,
+              dshHeaderIsSeeded = boolAt ["isSeeded"] value,
+              dshHeaderDelegationDepth = valueAt ["delegationDepth"] value >>= jsonInt
+            }
+      _ -> Left (T.pack path <> ":" <> T.pack (show number) <> ": expected DSH session v4 header")
+    parseEvent number value = case (textAt ["type"] value, valueAt ["seq"] value >>= jsonInt64, valueAt ["time"] value >>= jsonInt64, valueAt ["data"] value) of
+      (Just kind, Just eventSeq, Just time, Just payload) ->
+        if eventSeq /= fromIntegral (number - 2)
+          then Left (T.pack path <> ":" <> T.pack (show number) <> ": expected seq " <> T.pack (show (number - 2)) <> ", got " <> T.pack (show eventSeq))
+          else
+            Right
+              DshSessionEvent
+                { dshEventType = kind,
+                  dshEventSeq = eventSeq,
+                  dshEventTime = time,
+                  dshEventData = payload,
+                  dshEventSurfaceOp = valueAt ["surfaceOp"] value,
+                  dshEventSourceEventSeqs = valueAt ["sourceEventSeqs"] value,
+                  dshEventIgnorable = boolAt ["ignorable"] value,
+                  dshEventRaw = value
+                }
+      _ -> Left (T.pack path <> ":" <> T.pack (show number) <> ": DSH event lacks type, seq, time, or data")
+
+parseDshTokenUsage :: Value -> Maybe DshTokenUsage
+parseDshTokenUsage value = do
+  inputTokens <- valueAt ["inputTokens"] value >>= jsonInt64
+  outputTokens <- valueAt ["outputTokens"] value >>= jsonInt64
+  pure
+    DshTokenUsage
+      { dshUsageInputTokens = inputTokens,
+        dshUsageOutputTokens = outputTokens,
+        dshUsageTotalTokens = valueAt ["totalTokens"] value >>= jsonInt64,
+        dshUsageCacheReadTokens = valueAt ["cacheReadTokens"] value >>= jsonInt64,
+        dshUsageCacheWriteTokens = valueAt ["cacheWriteTokens"] value >>= jsonInt64,
+        dshUsageReasoningTokens = valueAt ["reasoningTokens"] value >>= jsonInt64
+      }
+
+dshAttempts :: DshSessionLog -> [DshAttempt]
+dshAttempts session = mapMaybe attempt (dshEvents session)
+  where
+    attempt event
+      | dshEventType event `notElem` ["assistant/message", "assistant/attempt"] = Nothing
+      | otherwise =
+          let payload = dshEventData event
+              (usage, usageSource) = attemptUsage event
+              (finishKind, failureCode, failureMessage) = attemptFinish payload
+           in Just
+                DshAttempt
+                  { dshAttemptEventType = dshEventType event,
+                    dshAttemptSeq = dshEventSeq event,
+                    dshAttemptTime = dshEventTime event,
+                    dshAttemptTurn = valueAt ["turn"] payload >>= jsonInt,
+                    dshAttemptStep = valueAt ["step"] payload >>= jsonInt,
+                    dshAttemptUsage = usage,
+                    dshAttemptUsageSource = usageSource,
+                    dshAttemptFinishKind = finishKind,
+                    dshAttemptFailureCode = failureCode,
+                    dshAttemptFailureMessage = failureMessage
+                  }
+    attemptUsage event =
+      let payload = dshEventData event
+          topUsage = if dshEventType event == "assistant/message" then valueAt ["usage"] payload >>= parseDshTokenUsage else Nothing
+       in case topUsage of
+            Just usage -> (Just usage, Just "data.usage")
+            Nothing -> streamUsage payload
+    streamUsage payload =
+      let usageChunks =
+            [ usage
+            | record <- arrayAt ["stream"] payload,
+              textAt ["chunk", "type"] record == Just "usage",
+              Just usage <- [valueAt ["chunk", "usage"] record >>= parseDshTokenUsage]
+            ]
+       in case safeLast usageChunks of
+            Just usage -> (Just usage, Just "stream.usage")
+            Nothing -> (Nothing, Nothing)
+    attemptFinish payload =
+      let finishes = [record | record <- arrayAt ["stream"] payload, textAt ["chunk", "type"] record == Just "finish"]
+       in case safeLast finishes of
+            Nothing -> (Nothing, Nothing, Nothing)
+            Just record ->
+              ( textAt ["chunk", "reason", "kind"] record,
+                textAt ["chunk", "reason", "failure", "code"] record,
+                textAt ["chunk", "reason", "failure", "message"] record
+              )
+
+dshOccupancy :: DshSessionLog -> DshOccupancy
+dshOccupancy session =
+  let latest = safeLast [(attempt, usage) | attempt <- dshAttempts session, Just usage <- [dshAttemptUsage attempt]]
+      latestUsage = fmap snd latest
+      pressure = fmap (\usage -> dshUsageInputTokens usage + fromMaybe 0 (dshUsageCacheReadTokens usage) + fromMaybe 0 (dshUsageCacheWriteTokens usage)) latestUsage
+      latestContext = safeLast [event | event <- dshEvents session, dshEventType event == "request/context"]
+      contextWindow = latestContext >>= \event -> valueAt ["contextWindow"] (dshEventData event) >>= jsonInt64
+   in DshOccupancy
+        { dshOccUsageEventType = fmap (dshAttemptEventType . fst) latest,
+          dshOccUsageSeq = fmap (dshAttemptSeq . fst) latest,
+          dshOccUsage = latestUsage,
+          dshOccPressureTokens = pressure,
+          dshOccContextWindow = contextWindow,
+          dshOccRoute = dshRoute session
+        }
+
+dshRoute :: DshSessionLog -> Maybe Text
+dshRoute session =
+  case safeLast [event | event <- dshEvents session, dshEventType event == "request/context"] of
+    Just event -> routePair (textAt ["provider"] (dshEventData event)) (textAt ["model"] (dshEventData event))
+    Nothing ->
+      case safeLast [event | event <- dshEvents session, dshEventType event == "request/header"] of
+        Just event ->
+          routePair
+            (textAt ["header", "config", "provider"] (dshEventData event))
+            (textAt ["header", "config", "model"] (dshEventData event))
+        Nothing -> Nothing
+  where
+    routePair (Just provider) (Just model) = Just (provider <> "/" <> model)
+    routePair _ _ = Nothing
+
+dshCompactions :: DshSessionLog -> [DshCompaction]
+dshCompactions session = mapMaybe compaction (dshEvents session)
+  where
+    compaction event
+      | dshEventType event `notElem` ["compaction/start", "compaction/summary", "compaction/end", "compaction/prune"] = Nothing
+      | otherwise =
+          let payload = dshEventData event
+              summaryBlocks = arrayAt ["summary"] payload
+              summaryText =
+                if null summaryBlocks
+                  then Nothing
+                  else Just (T.concat [text | block <- summaryBlocks, textAt ["type"] block == Just "text", Just text <- [textAt ["text"] block]])
+              range = do
+                object <- valueAt ["shadowedRange"] payload
+                start <- valueAt ["start"] object >>= jsonInt64
+                end <- valueAt ["end"] object >>= jsonInt64
+                pure (start, end)
+           in Just
+                DshCompaction
+                  { dshCompType = dshEventType event,
+                    dshCompSeq = dshEventSeq event,
+                    dshCompTime = dshEventTime event,
+                    dshCompId = textAt ["compactionId"] payload,
+                    dshCompTurn = valueAt ["turn"] payload >>= jsonInt,
+                    dshCompShadowedRange = range,
+                    dshCompShadowedSeqs = mapMaybe jsonInt64 (arrayAt ["shadowedSeqs"] payload),
+                    dshCompShadowedTokenCount = valueAt ["shadowedTokenCount"] payload >>= jsonInt64,
+                    dshCompSummaryText = summaryText,
+                    dshCompProvider = textAt ["provider"] payload,
+                    dshCompModel = textAt ["model"] payload,
+                    dshCompUsage = valueAt ["usage"] payload >>= parseDshTokenUsage,
+                    dshCompError = textAt ["error"] payload,
+                    dshCompData = payload
+                  }
+
+dshSurfaceReplacements :: DshSessionLog -> [(Int64, Int64, Int64)]
+dshSurfaceReplacements session = mapMaybe replacement (dshEvents session)
+  where
+    replacement event = do
+      surfaceOp <- dshEventSurfaceOp event
+      if valueAt ["op"] surfaceOp == Just (String "replace")
+        then do
+          start <- valueAt ["startSeq"] surfaceOp >>= jsonInt64
+          end <- valueAt ["endSeq"] surfaceOp >>= jsonInt64
+          pure (dshEventSeq event, start, end)
+        else Nothing
+
+dshReport :: DshSessionLog -> Text
+dshReport session =
+  T.unlines $
+    [ "dsh native session log",
+      "session = " <> dshHeaderId (dshHeader session),
+      "version = " <> T.pack (show (dshHeaderVersion (dshHeader session))),
+      "createdAt = " <> T.pack (show (dshHeaderCreatedAt (dshHeader session))),
+      "cwd = " <> fromMaybe "none" (dshHeaderCwd (dshHeader session)),
+      "events = " <> T.pack (show (length (dshEvents session))),
+      "event_counts = " <> tallyText id (tally dshEventType (dshEvents session)),
+      "route = " <> fromMaybe "none" (dshRoute session),
+      "attempts = " <> T.pack (show (length (dshAttempts session)))
+    ]
+      <> map attemptLine (dshAttempts session)
+      <> [ "occupancy = " <> dshOccupancyLine (dshOccupancy session),
+           "surface_replacements = " <> T.intercalate "," [seqText eventSeq <> ":" <> T.pack (show start) <> "-" <> T.pack (show end) | (eventSeq, start, end) <- dshSurfaceReplacements session],
+           "compactions = " <> T.pack (show (length (dshCompactions session)))
+         ]
+      <> map compactionLine (dshCompactions session)
+  where
+    seqText = T.pack . show
+    attemptLine attempt =
+      "attempt = seq="
+        <> seqText (dshAttemptSeq attempt)
+        <> "; type="
+        <> dshAttemptEventType attempt
+        <> "; turn="
+        <> maybeText (dshAttemptTurn attempt)
+        <> "; step="
+        <> maybeText (dshAttemptStep attempt)
+        <> "; usage="
+        <> maybe "none" dshUsageLine (dshAttemptUsage attempt)
+        <> "; usage_source="
+        <> fromMaybe "none" (dshAttemptUsageSource attempt)
+        <> "; finish="
+        <> fromMaybe "none" (dshAttemptFinishKind attempt)
+        <> "; failure="
+        <> fromMaybe "none" (dshAttemptFailureLine attempt)
+    compactionLine compaction =
+      "compaction = seq="
+        <> seqText (dshCompSeq compaction)
+        <> "; type="
+        <> dshCompType compaction
+        <> "; id="
+        <> fromMaybe "none" (dshCompId compaction)
+        <> "; shadowed_tokens="
+        <> maybe "none" seqText (dshCompShadowedTokenCount compaction)
+        <> "; shadowed_range="
+        <> maybe "none" (\(start, end) -> seqText start <> "-" <> seqText end) (dshCompShadowedRange compaction)
+        <> "; provider="
+        <> fromMaybe "none" (dshCompProvider compaction)
+        <> "; model="
+        <> fromMaybe "none" (dshCompModel compaction)
+        <> "; usage="
+        <> maybe "none" dshUsageLine (dshCompUsage compaction)
+        <> "; error="
+        <> fromMaybe "none" (dshCompError compaction)
+        <> "; summary_chars="
+        <> maybe "none" (T.pack . show . T.length) (dshCompSummaryText compaction)
+
+dshOccupancyLine :: DshOccupancy -> Text
+dshOccupancyLine occupancy =
+  "usage_event="
+    <> fromMaybe "none" (dshOccUsageEventType occupancy)
+    <> "; usage_seq="
+    <> maybe "none" (T.pack . show) (dshOccUsageSeq occupancy)
+    <> "; pressure_tokens="
+    <> maybe "none" (T.pack . show) (dshOccPressureTokens occupancy)
+    <> "; context_window="
+    <> maybe "none" (T.pack . show) (dshOccContextWindow occupancy)
+    <> "; route="
+    <> fromMaybe "none" (dshOccRoute occupancy)
+
+dshUsageLine :: DshTokenUsage -> Text
+dshUsageLine usage =
+  "input="
+    <> T.pack (show (dshUsageInputTokens usage))
+    <> " output="
+    <> T.pack (show (dshUsageOutputTokens usage))
+    <> " total="
+    <> maybe "none" (T.pack . show) (dshUsageTotalTokens usage)
+    <> " cache_read="
+    <> maybe "none" (T.pack . show) (dshUsageCacheReadTokens usage)
+    <> " cache_write="
+    <> maybe "none" (T.pack . show) (dshUsageCacheWriteTokens usage)
+    <> " reasoning="
+    <> maybe "none" (T.pack . show) (dshUsageReasoningTokens usage)
+
+dshAttemptFailureLine :: DshAttempt -> Maybe Text
+dshAttemptFailureLine attempt = case (dshAttemptFailureCode attempt, dshAttemptFailureMessage attempt) of
+  (Nothing, Nothing) -> Nothing
+  (code, message) -> Just (fromMaybe "unknown" code <> ": " <> fromMaybe "unknown" message)
+
+-- Bus failure posts -------------------------------------------------------------
+
+readDshBusPosts :: FilePath -> IO (Either Text [DshBusPost])
+readDshBusPosts = readJsonLines parseBusPost
+
+parseBusPost :: Int -> Value -> Either Text DshBusPost
+parseBusPost number value = case textAt ["post"] value of
+  Nothing -> Left ("bus post " <> T.pack (show number) <> " lacks post text")
+  Just body ->
+    Right
+      DshBusPost
+        { dshBusPostId = valueAt ["id"] value >>= jsonInt64,
+          dshBusPostTimestamp = textAt ["ts"] value,
+          dshBusPostFrom = textListAt ["from"] value,
+          dshBusPostTo = textListAt ["to"] value,
+          dshBusPostEdge = mapMaybe jsonInt64 (arrayAt ["edge"] value),
+          dshBusPostText = body,
+          dshBusPostRaw = value
+        }
+
+textListAt :: [Text] -> Value -> [Text]
+textListAt path value = case valueAt path value of
+  Just (String text) -> [text]
+  Just (Array values) -> [text | String text <- toList values]
+  _ -> []
+
+busPostLooksFailed :: DshBusPost -> Bool
+busPostLooksFailed post =
+  any ((== "failed") . T.toLower) (dshBusPostTo post)
+    || "Failed " `T.isInfixOf` dshBusPostText post
+    || "ProtocolFailure" `T.isInfixOf` dshBusPostText post
+
+-- ACP / native / bus cross-reference --------------------------------------------
+
+dshCrossReference :: DshSessionLog -> [AcpFrame] -> [DshBusPost] -> DshCrossReference
+dshCrossReference session frames posts =
+  let nativeId = dshHeaderId (dshHeader session)
+      acpSessions = nub [sessionId | frame <- frames, Just sessionId <- [frameSession frame]]
+      acpConfig = mapMaybe frameConfiguration frames
+      acpErrors = mapMaybe errorLine [err | frame <- frames, Just err <- [valueAt ["error"] (acpPayload frame)]]
+      acpMessages = [message | frame <- frames, Just err <- [valueAt ["error"] (acpPayload frame)], Just message <- [textAt ["message"] err]]
+      nativeFailureLines = mapMaybe dshAttemptFailureLine (dshAttempts session)
+      nativeFailureMessages = [message | attempt <- dshAttempts session, Just message <- [dshAttemptFailureMessage attempt]]
+      busFailures = filter busPostLooksFailed posts
+      busTexts = map dshBusPostText busFailures
+      normalized = T.filter (`notElem` ['\\', '"'])
+      agreedErrors = not (null nativeFailureMessages) && all (\message -> any ((normalized message `T.isInfixOf`) . normalized) acpMessages && any ((normalized message `T.isInfixOf`) . normalized) busTexts) nativeFailureMessages
+      idsAgree = nativeId `elem` acpSessions && not (null busFailures) && all (T.isInfixOf nativeId . dshBusPostText) busFailures
+   in DshCrossReference
+        { dshCrossNativeSession = nativeId,
+          dshCrossAcpSessions = acpSessions,
+          dshCrossSessionIdsAgree = idsAgree,
+          dshCrossNativeRoute = dshRoute session,
+          dshCrossAcpConfigCurrent = acpConfig,
+          dshCrossAcpErrors = acpErrors,
+          dshCrossNativeFailures = nativeFailureLines,
+          dshCrossBusPostCount = length posts,
+          dshCrossBusFailurePosts = busFailures,
+          dshCrossBusFailureIds = mapMaybe dshBusPostId busFailures,
+          dshCrossErrorAgreement = agreedErrors,
+          dshCrossNativeReplies = length [() | event <- dshEvents session, dshEventType event == "assistant/message"],
+          dshCrossNativeToolCalls = length [() | event <- dshEvents session, dshEventType event == "tool/call"],
+          dshCrossNativeUsageSamples = length [() | attempt <- dshAttempts session, Just _ <- [dshAttemptUsage attempt]],
+          dshCrossNativeCompactions = length (dshCompactions session),
+          dshCrossAcpUpdates = length [() | frame <- frames, Just _ <- [acpUpdateKind frame]],
+          dshCrossOccupancy = dshOccupancy session
+        }
+  where
+    frameSession frame = textAt ["result", "sessionId"] (acpPayload frame) <|> textAt ["params", "sessionId"] (acpPayload frame)
+    frameConfiguration frame = case arrayAt ["result", "configOptions"] (acpPayload frame) of
+      [] -> Nothing
+      options -> Just (T.intercalate ", " [fromMaybe "unknown" (textAt ["id"] option) <> "=" <> maybe "null" showJson (valueAt ["currentValue"] option) | option <- options])
+    errorLine err = Just (maybe "unknown" (T.pack . show) (valueAt ["code"] err >>= jsonInt64) <> ": " <> fromMaybe "unknown" (textAt ["message"] err))
+
+dshCrossReport :: DshCrossReference -> Text
+dshCrossReport reference =
+  T.unlines
+    [ "dsh native / ACP / bus cross-reference",
+      "native_session = " <> dshCrossNativeSession reference,
+      "acp_sessions = " <> joinOrNone (dshCrossAcpSessions reference),
+      "session_ids_agree = " <> boolText (dshCrossSessionIdsAgree reference),
+      "native_route = " <> fromMaybe "none" (dshCrossNativeRoute reference),
+      "acp_configuration = " <> joinOrNone (dshCrossAcpConfigCurrent reference),
+      "acp_updates = " <> T.pack (show (dshCrossAcpUpdates reference)),
+      "native_attempt_failures = " <> joinOrNone (dshCrossNativeFailures reference),
+      "acp_errors = " <> joinOrNone (dshCrossAcpErrors reference),
+      "bus_posts = " <> T.pack (show (dshCrossBusPostCount reference)),
+      "bus_failure_posts = " <> T.pack (show (length (dshCrossBusFailurePosts reference))),
+      "bus_failure_ids = " <> T.intercalate "," (map (T.pack . show) (dshCrossBusFailureIds reference)),
+      "error_agreement = " <> boolText (dshCrossErrorAgreement reference),
+      "native_replies = " <> T.pack (show (dshCrossNativeReplies reference)),
+      "native_tool_calls = " <> T.pack (show (dshCrossNativeToolCalls reference)),
+      "native_usage_samples = " <> T.pack (show (dshCrossNativeUsageSamples reference)),
+      "native_compactions = " <> T.pack (show (dshCrossNativeCompactions reference)),
+      "occupancy = " <> dshOccupancyLine (dshCrossOccupancy reference),
+      "verdict = " <> verdict reference
+    ]
+  where
+    verdict ref
+      | dshCrossNativeReplies ref == 0 && not (null (dshCrossNativeFailures ref)) =
+          "failed before model output; native attempt failure agrees with ACP and bus posts="
+            <> boolText (dshCrossErrorAgreement ref)
+            <> "; no reply, usage sample, compaction, or tool call recorded"
+      | otherwise =
+          "session recorded replies="
+            <> T.pack (show (dshCrossNativeReplies ref))
+            <> "; usage samples="
+            <> T.pack (show (dshCrossNativeUsageSamples ref))
+            <> "; compactions="
+            <> T.pack (show (dshCrossNativeCompactions ref))
+
+joinOrNone :: [Text] -> Text
+joinOrNone [] = "none"
+joinOrNone values = T.intercalate "; " values
+
+boolText :: Bool -> Text
+boolText True = "true"
+boolText False = "false"
+
+jsonInt64 :: Value -> Maybe Int64
+jsonInt64 (Number value) = Just (floor value)
+jsonInt64 _ = Nothing
+
+jsonInt :: Value -> Maybe Int
+jsonInt value = fromIntegral <$> jsonInt64 value
+
+maybeText :: (Show a) => Maybe a -> Text
+maybeText = maybe "none" (T.pack . show)
+
+safeLast :: [a] -> Maybe a
+safeLast [] = Nothing
+safeLast [value] = Just value
+safeLast (_ : values) = safeLast values
 
 -- OpenAI-compatible direct responses ------------------------------------------
 

@@ -30,9 +30,9 @@ ancestry rather than a model-quality exercise.
 ## native evidence
 
 `Free.Agent.Machina.Evidence` reads Gateway event streams, Hermes `state.db`,
-Kimi `wire.jsonl`, ACP JSON-RPC transcripts, and OpenAI-compatible responses.
-Each substrate has its own projection; there is no common transcript schema and
-no backend selection policy.
+Kimi `wire.jsonl`, ACP JSON-RPC transcripts, DSH v4 native session logs, and
+OpenAI-compatible responses. Each substrate has its own projection; there is no
+common transcript schema and no backend selection policy.
 
 ```bash
 # Provider-free replay. Repeat --gateway or --acp to compare multiple turns.
@@ -41,6 +41,21 @@ free-agent-evidence --hermes-db state.db --hermes-session SESSION_ID
 free-agent-evidence --kimi wire.jsonl --acp acp-transcript.jsonl
 free-agent-evidence --direct-response response.json
 ```
+
+DSH native logs are read as native `SessionEvent` shapes (event type names are
+kept verbatim, payloads retained as JSON), exposing per-attempt token usage,
+occupancy pressure/contextWindow, compaction events, and a cross-reference
+against ACP frames and bus failure posts:
+
+```bash
+free-agent-evidence --dsh-session session.v4.jsonl.zstd
+free-agent-evidence --dsh-session session.v4.jsonl.zstd \
+  --acp session.acp.jsonl --dsh-bus-log log.jsonl
+```
+
+Compressed `.zstd` logs are decompressed with the existing `zstd` executable
+(`/opt/homebrew/bin/zstd -dc`, falling back to `zstd` on `PATH`); no new
+Haskell package dependency is added.
 
 When Gateway and Hermes inputs are supplied together, the report compares the
 `run.completed` assistant/tool messages with the corresponding database rows.

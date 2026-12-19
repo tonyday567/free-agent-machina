@@ -26,7 +26,7 @@ import FreeAgent.Bus (BusPost, Stamper, encodePost)
 import FreeAgent.Bus.Log (commitPost, commitPosts, loadLog)
 import FreeAgent.Bus.State (loadBusState, readCursorMaybe)
 import FreeAgent.Cli.Config (BackendTag (..), defaultBackendTag)
-import FreeAgent.Protocol.Conversion (attemptStarted, convertEvent, derivedReplies, hermesPrompt, kimiPrompt, renderMail, replyAudience)
+import FreeAgent.Protocol.Conversion (attemptStarted, convertEvent, derivedReplies, hermesPrompt, kimiPrompt, renderMail)
 import Numeric.Natural (Natural)
 import Options.Applicative
 import System.Directory (createDirectoryIfMissing)
@@ -56,6 +56,8 @@ data Options = Options
     optHermesSession :: Maybe Text,
     optKimiEvidence :: Maybe FilePath,
     optAcpEvidence :: [FilePath],
+    optDshSession :: Maybe FilePath,
+    optDshBusLog :: Maybe FilePath,
     optDirectEvidence :: Maybe FilePath,
     optDirectProbe :: Maybe String
   }
@@ -99,6 +101,8 @@ optionsParser =
     <*> optional (T.pack <$> strOption (long "hermes-session" <> metavar "ID" <> help "restrict Hermes database reading to one session"))
     <*> optional (strOption (long "kimi" <> metavar "FILE" <> help "replay Kimi wire.jsonl"))
     <*> many (strOption (long "acp" <> metavar "FILE" <> help "replay nested ACP JSON-RPC transcript; repeatable"))
+    <*> optional (strOption (long "dsh-session" <> metavar "FILE" <> help "replay a DSH native session log (v4 JSONL, optionally zstd-compressed)"))
+    <*> optional (strOption (long "dsh-bus-log" <> metavar "FILE" <> help "replay a bus log.jsonl alongside DSH native/ACP evidence"))
     <*> optional (strOption (long "direct-response" <> metavar "FILE" <> help "replay an OpenAI-compatible JSON response"))
     <*> optional (strOption (long "direct-probe" <> metavar "URL" <> help "send one direct request to an explicit loopback base URL"))
 
@@ -108,6 +112,7 @@ replaySelected options =
     || isJust (optHermesEvidence options)
     || isJust (optKimiEvidence options)
     || not (null (optAcpEvidence options))
+    || isJust (optDshSession options)
     || isJust (optDirectEvidence options)
 
 runReplay :: Options -> IO ()
@@ -115,8 +120,13 @@ runReplay options = do
   gateway <- mapM (replayOne readGatewaySse gatewayReport) (optGatewayEvidence options)
   database <- traverse (replayOne (`readHermesDb` optHermesSession options) hermesReport) (optHermesEvidence options)
   traverse_ (replayOne readKimiWire kimiReport) (optKimiEvidence options)
-  mapM_ (replayOne readAcpFrames acpReport) (optAcpEvidence options)
+  acpFrames <- mapM (replayOne readAcpFrames acpReport) (optAcpEvidence options)
+  dsh <- traverse (replayOne readDshSessionLog dshReport) (optDshSession options)
+  busPosts <- traverse (replayOne readDshBusPosts (\posts -> "bus log\nposts = " <> T.pack (show (length posts)))) (optDshBusLog options)
   traverse_ (replayOne readDirectResponse directReport) (optDirectEvidence options)
+  case (dsh, busPosts) of
+    (Just session, Just posts) -> TIO.putStrLn (dshCrossReport (dshCrossReference session (concat acpFrames) posts))
+    _ -> pure ()
   case (concat gateway, database) of
     (events, Just db) | not (null events) -> do
       stream <- orExit (concat <$> traverse gatewayMessages events)
@@ -387,7 +397,7 @@ drain session root committed agentName input directory = go committed (0 :: Natu
           go next (index + 1) (native <> open)
         Settled outcome -> do
           let events = native <> open
-          (final, ()) <- runK (step (commitPosts root)) (next, derivedReplies (replyAudience agentName [input]) events)
+          (final, ()) <- runK (step (commitPosts root)) (next, derivedReplies events)
           pure (final, outcome)
 
 runDirectProbe :: Options -> String -> IO ()
