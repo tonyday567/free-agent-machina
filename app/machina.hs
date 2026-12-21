@@ -3,7 +3,7 @@
 -- | Process-backed agents conversing over addressed, ancestry-linked posts.
 module Main (main) where
 
-import Circuit.Post (Post (..), closePost, deliversTo, replyAll)
+import Circuit.Post (Post (..), closePost, replyAll)
 import Control.Exception (bracket)
 import Control.Monad (unless)
 import Data.List (find)
@@ -11,7 +11,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import FreeAgent.Backend
-import FreeAgent.Bus (BusPost)
+import FreeAgent.Bus (BusPost, deliversTo)
 import Numeric.Natural (Natural)
 import Options.Applicative
 import System.Directory (doesFileExist)
